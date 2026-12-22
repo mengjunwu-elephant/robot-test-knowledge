@@ -50,7 +50,7 @@ def install(package, user_root, apply=False):
             raise ValueError("package checksum mismatch: " + name)
         if name in ("plugin.json", "update.py", "install.py", "Update.cmd", "build-info.json") or name.startswith("skills/"):
             payload[name] = p
-    for skill in ("testcase-iteration", "pytest-generation"):
+    for skill in ("testcase-iteration", "pytest-generation", "report-generation"):
         if f"skills/{skill}/SKILL.md" not in payload:
             raise ValueError("missing skill " + skill)
     identity=json.loads((package/"build-info.json").read_text(encoding="utf-8")) if "build-info.json" in payload else {"version":version,"channel":"legacy-unrecorded"}

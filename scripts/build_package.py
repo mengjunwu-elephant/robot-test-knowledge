@@ -2,7 +2,7 @@
 import argparse, hashlib, io, json, re, subprocess, zipfile
 from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
-NAMES = ("testcase-iteration", "pytest-generation")
+NAMES = ("testcase-iteration", "pytest-generation", "report-generation")
 TEXT_SUFFIXES = {".json", ".md", ".py", ".yaml", ".yml"}
 
 def package_bytes(path):

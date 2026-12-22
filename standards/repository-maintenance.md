@@ -4,8 +4,8 @@
 
 ## 维护源与目录
 
-- skills是两项技能唯一维护源，.agents/skills为内容相同的发现镜像。不得直接改个人plugins/cache。离线检查须双向比较两技能与镜像的文件集合，删除文件时也清理对应镜像。
-- 公共底线维护standards/team-rules.md，同步两技能references/team-rules.md；自动化契约维护standards/testing-contract.md，同步pytest-generation/references/automation-contract.md。
+- skills是三项公开技能唯一维护源，.agents/skills为内容相同的发现镜像。不得直接改个人plugins/cache。离线检查须双向比较公开技能与镜像的文件集合，删除文件时也清理对应镜像。`report-generation/internal/test-item-collection` 为报告技能内部步骤，不作为独立技能入口。
+- 公共底线维护standards/team-rules.md，同步三技能references/team-rules.md；自动化契约维护standards/testing-contract.md，同步pytest-generation/references/automation-contract.md；专项报告规则维护standards/report-rules.md，同步report-generation/references/report-rules.md；测试项收集规则维护standards/collection-rules.md，同步report-generation/internal/test-item-collection/references/collection-rules.md。
 - Cursor清单引用现有skills，不另建技能源。项目独立知识在原项目维护，projects只保留来源与差异索引。
 - 文档分使用、维护、验收示例；总方案及交接保持唯一、表达当前状态。舍弃设计及历史过程通过Git查阅。
 - README只维护长期有效的项目介绍、安装使用、能力边界及文档入口；单轮PR改动、修复细节和验证收据放CHANGELOG、对应技能/维护文档及唯一交接，不随每轮任务追加到README。

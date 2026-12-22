@@ -2,6 +2,6 @@
 
 将下面内容合并进现有项目AGENTS.md，保留原内容，不整文件覆盖。
 
-测试任务先读取已安装robot-test-knowledge技能的references/team-rules.md并记录实际版本。该文件只含跨项目公共底线；用例任务读取testcase-iteration具体流程，自动化任务读取pytest-generation具体流程，项目接口和框架差异以可信资料核对。资料冲突须提示来源、差异和影响，让使用者选择；公共流程不能覆盖接口事实。
+测试任务先读取已安装robot-test-knowledge技能的references/team-rules.md并记录实际版本。该文件只含跨项目公共底线；用例任务读取testcase-iteration具体流程，自动化任务读取pytest-generation具体流程，专项测试读取report-generation具体流程，项目接口和框架差异以可信资料核对。资料冲突须提示来源、差异和影响，让使用者选择；公共流程不能覆盖接口事实。
 
 需要新方案才执行至少三个收敛问题与“确认执行”；已有授权的只读审查直接完成。技能未安装或版本未核验时说明缺口，不声称已遵循最新版。仓库维护、审核和发布要求不作为日常测试任务流程加载。

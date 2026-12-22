@@ -23,7 +23,7 @@ def validate(root=ROOT,sources=False):
   checks+=1
   try:ast.parse(p.read_text(encoding='utf-8'))
   except SyntaxError as e:errors.append(str(e))
- expected_names={'testcase-iteration','pytest-generation'}
+ expected_names={'testcase-iteration','pytest-generation','report-generation'}
  for base in [root/'skills',root/'.agents/skills']:
   checks+=1
   if not base.exists() or {p.name for p in base.iterdir() if p.is_dir() and p.name!='__pycache__'}!=expected_names:errors.append('unexpected skill set '+str(base.relative_to(root)))
@@ -48,7 +48,7 @@ def validate(root=ROOT,sources=False):
   for link in re.findall(r'\]\(([^)]+)\)',text):
    if '://' not in link and not (folder/link).exists():errors.append('broken skill reference '+link)
  # The installed skill copies must follow the canonical public rule sources.
- for source,target in [('standards/team-rules.md','skills/testcase-iteration/references/team-rules.md'),('standards/team-rules.md','skills/pytest-generation/references/team-rules.md'),('standards/testing-contract.md','skills/pytest-generation/references/automation-contract.md')]:
+ for source,target in [('standards/team-rules.md','skills/testcase-iteration/references/team-rules.md'),('standards/team-rules.md','skills/pytest-generation/references/team-rules.md'),('standards/team-rules.md','skills/report-generation/references/team-rules.md'),('standards/testing-contract.md','skills/pytest-generation/references/automation-contract.md'),('standards/report-rules.md','skills/report-generation/references/report-rules.md'),('standards/collection-rules.md','skills/report-generation/internal/test-item-collection/references/collection-rules.md')]:
   checks+=1
   if not (root/target).exists() or (root/source).read_bytes()!=(root/target).read_bytes():errors.append('canonical rule mismatch '+target)
  if sources:

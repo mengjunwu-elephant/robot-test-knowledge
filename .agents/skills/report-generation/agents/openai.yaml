@@ -1,0 +1,4 @@
+interface:
+  display_name: "专项测试报告"
+  short_description: "收集测试项、编写测试方法，并根据测试数据总结结果后写入专项明细报告"
+  default_prompt: "使用 $report-generation 做专项测试。先收集并确认测试项，再写测试方法；有数据后先总结结果和结论，确认后写入报告。"

@@ -45,6 +45,9 @@ class PackageTests(unittest.TestCase):
         self.assertFalse(any("/projects/" in n or "/.git/" in n for n in self.names))
         expected={"robot-test-knowledge/skills/testcase-iteration/assets/templates/"+name for name in ("通用软件测试用例模板_v1.0.xlsx","固件测试用例模板_v1.0.xlsx","ROS测试用例模板_v1.0.xlsx")}
         self.assertEqual({n for n in self.names if n.endswith(".xlsx")},expected)
+        self.assertIn("robot-test-knowledge/skills/report-generation/assets/templates/专项测试报告模板_v1.0.docx", self.names)
+        self.assertNotIn("robot-test-knowledge/skills/test-item-collection/SKILL.md", self.names)
+        self.assertIn("robot-test-knowledge/skills/report-generation/internal/test-item-collection/scripts/fill_report_plan.py", self.names)
         self.assertEqual(json.loads((self.package/"plugin.json").read_text(encoding="utf-8"))["version"],json.loads((ROOT/"plugin.json").read_text(encoding="utf-8"))["version"])
     def test_packaged_markdown_references_are_self_contained(self):
         import re, urllib.parse

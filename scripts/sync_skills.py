@@ -1,6 +1,6 @@
 import argparse, hashlib, json, re, subprocess
 from pathlib import Path, PurePosixPath
-NAMES=('testcase-iteration','pytest-generation')
+NAMES=('testcase-iteration','pytest-generation','report-generation')
 def git(repo,*args):
  return subprocess.check_output(['git','-C',str(repo),*args],stderr=subprocess.PIPE)
 def sync(repo,revision,target,apply=False):

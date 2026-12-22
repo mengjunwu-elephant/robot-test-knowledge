@@ -1,0 +1,47 @@
+{
+  "module": "示例模块",
+  "special_name": "专项测试",
+  "project_name": "示例项目",
+  "report_type": "单对象专项",
+  "objects": "示例模块",
+  "versions": "待确认",
+  "date_place": "待确认",
+  "owner": "待确认",
+  "expected_basis": "待确认",
+  "value_method": "待确认",
+  "write_date": "YYYY-MM-DD",
+  "overview": {
+    "purpose": "验证示例模块的专项能力，为后续实测提供范围和方法。",
+    "environment": {
+      "测试场景": "待确认",
+      "测试设备": "待确认",
+      "对比条件": "不适用",
+      "型号与版本": "待确认",
+      "测试日期及房间": "待确认"
+    },
+    "scope": "本草案仅含已确认测试项。待确认项不写入测试方法。",
+    "preparation": "坐标、安装、采集入口和真值量取方法待按实际模块补齐。",
+    "principles": "记录指标按测试项分别统计。实测前不写结论。"
+  },
+  "confirmed_items": [
+    {
+      "name": "示例测试项",
+      "purpose": "验证示例能力是否可观察、可记录。",
+      "metrics": "有效次数、异常次数",
+      "priority": "P1",
+      "preconditions": "模块已按说明就绪。",
+      "window": "单次操作完成后的记录窗口。",
+      "steps": ["按确认条件执行一次操作。", "记录输出和异常。"],
+      "expected": "待确认",
+      "record": "有效次数、异常次数、证据索引"
+    }
+  ],
+  "pending_items": [
+    {
+      "name": "待确认测试项",
+      "purpose": "验证尚未确认的能力。",
+      "metrics": "待确认",
+      "status": "待确认"
+    }
+  ]
+}

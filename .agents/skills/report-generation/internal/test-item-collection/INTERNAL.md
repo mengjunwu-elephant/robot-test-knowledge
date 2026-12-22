@@ -1,0 +1,11 @@
+# 专项测试项收集（内部步骤）
+
+本目录保留原 `test-item-collection` 技能材料，只供 `report-generation` 调用。不得作为独立技能入口使用。
+
+流程见：
+
+- [收集规则](references/collection-rules.md)
+- [收集方法](references/collection-method.md)
+- [测试方法写法](references/method-writing.md)
+- [完成核对](references/generation-acceptance.md)
+- [填写脚本](scripts/fill_report_plan.py)
