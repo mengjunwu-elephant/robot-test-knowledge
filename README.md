@@ -70,6 +70,7 @@
 修改后同步相关镜像与规则副本，在仓库根运行：
 
 ```powershell
+python -m pip install python-docx
 python -X utf8 scripts/validate_offline.py
 python -X utf8 scripts/test_sync.py
 python -X utf8 -m unittest discover -s scripts -p 'test_*.py'

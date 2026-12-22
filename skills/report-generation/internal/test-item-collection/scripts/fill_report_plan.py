@@ -3,71 +3,108 @@ import argparse
 import json
 from pathlib import Path
 
-from docx import Document
-from docx.enum.table import WD_TABLE_ALIGNMENT
-from docx.enum.text import WD_ALIGN_PARAGRAPH, WD_LINE_SPACING
-from docx.oxml import OxmlElement
-from docx.oxml.ns import qn
-from docx.shared import Cm, Pt, RGBColor
-
-NAVY = RGBColor(0x1F, 0x4E, 0x79)
+NAVY = None
 HEADER_FILL = "1F4E79"
 PLACEHOLDER_FILL = "FFF2CC"
 LABEL_FILL = "D6E3F0"
+PENDING_VALUES = {"", "待确认", "YYYY-MM-DD"}
+
+
+def load_docx():
+    try:
+        from docx import Document
+        from docx.enum.table import WD_TABLE_ALIGNMENT
+        from docx.enum.text import WD_ALIGN_PARAGRAPH, WD_LINE_SPACING
+        from docx.oxml import OxmlElement
+        from docx.oxml.ns import qn
+        from docx.shared import Cm, Pt, RGBColor
+    except ImportError as exc:
+        raise SystemExit(
+            "缺少依赖 python-docx。请先运行: python -m pip install python-docx"
+        ) from exc
+    return {
+        "Document": Document,
+        "WD_TABLE_ALIGNMENT": WD_TABLE_ALIGNMENT,
+        "WD_ALIGN_PARAGRAPH": WD_ALIGN_PARAGRAPH,
+        "WD_LINE_SPACING": WD_LINE_SPACING,
+        "OxmlElement": OxmlElement,
+        "qn": qn,
+        "Cm": Cm,
+        "Pt": Pt,
+        "RGBColor": RGBColor,
+    }
+
+
+DOCX = None
+
+
+def docx():
+    global DOCX, NAVY
+    if DOCX is None:
+        DOCX = load_docx()
+        NAVY = DOCX["RGBColor"](0x1F, 0x4E, 0x79)
+    return DOCX
 
 
 def set_run_font(run, size, bold=False, color=None, east_asia="微软雅黑"):
+    api = docx()
     run.bold = bold
-    run.font.size = Pt(size)
+    run.font.size = api["Pt"](size)
     run.font.name = "Arial"
-    run._element.rPr.rFonts.set(qn("w:eastAsia"), east_asia)
+    run._element.rPr.rFonts.set(api["qn"]("w:eastAsia"), east_asia)
     if color is not None:
         run.font.color.rgb = color
 
 
 def shade_cell(cell, fill):
+    api = docx()
     tc = cell._tc
     tcPr = tc.get_or_add_tcPr()
-    shd = OxmlElement("w:shd")
-    shd.set(qn("w:fill"), fill)
-    shd.set(qn("w:val"), "clear")
+    shd = api["OxmlElement"]("w:shd")
+    shd.set(api["qn"]("w:fill"), fill)
+    shd.set(api["qn"]("w:val"), "clear")
     tcPr.append(shd)
 
 
 def set_cell_border(cell):
+    api = docx()
     tc = cell._tc
     tcPr = tc.get_or_add_tcPr()
-    tcBorders = OxmlElement("w:tcBorders")
+    tcBorders = api["OxmlElement"]("w:tcBorders")
     for edge in ("top", "left", "bottom", "right"):
-        element = OxmlElement(f"w:{edge}")
-        element.set(qn("w:val"), "single")
-        element.set(qn("w:sz"), "4")
-        element.set(qn("w:space"), "0")
-        element.set(qn("w:color"), "8FA4B8")
+        element = api["OxmlElement"](f"w:{edge}")
+        element.set(api["qn"]("w:val"), "single")
+        element.set(api["qn"]("w:sz"), "4")
+        element.set(api["qn"]("w:space"), "0")
+        element.set(api["qn"]("w:color"), "8FA4B8")
         tcBorders.append(element)
     tcPr.append(tcBorders)
 
 
 def set_cell_text(cell, text, *, bold=False, size=10.5, fill=None, center=False, color=None):
+    api = docx()
     cell.text = ""
     paragraph = cell.paragraphs[0]
-    paragraph.alignment = WD_ALIGN_PARAGRAPH.CENTER if center else WD_ALIGN_PARAGRAPH.LEFT
-    paragraph.paragraph_format.space_before = Pt(2)
-    paragraph.paragraph_format.space_after = Pt(2)
+    paragraph.alignment = (
+        api["WD_ALIGN_PARAGRAPH"].CENTER if center else api["WD_ALIGN_PARAGRAPH"].LEFT
+    )
+    paragraph.paragraph_format.space_before = api["Pt"](2)
+    paragraph.paragraph_format.space_after = api["Pt"](2)
     run = paragraph.add_run("" if text is None else str(text))
     set_run_font(run, size, bold=bold, color=color)
     if fill:
         shade_cell(cell, fill)
     set_cell_border(cell)
     for p in cell.paragraphs:
-        p.paragraph_format.line_spacing_rule = WD_LINE_SPACING.SINGLE
+        p.paragraph_format.line_spacing_rule = api["WD_LINE_SPACING"].SINGLE
 
 
 def add_paragraph(doc, text, *, size=11, bold=False, space_before=6, space_after=6, color=None, center=False):
+    api = docx()
     p = doc.add_paragraph()
-    p.alignment = WD_ALIGN_PARAGRAPH.CENTER if center else WD_ALIGN_PARAGRAPH.LEFT
-    p.paragraph_format.space_before = Pt(space_before)
-    p.paragraph_format.space_after = Pt(space_after)
+    p.alignment = api["WD_ALIGN_PARAGRAPH"].CENTER if center else api["WD_ALIGN_PARAGRAPH"].LEFT
+    p.paragraph_format.space_before = api["Pt"](space_before)
+    p.paragraph_format.space_after = api["Pt"](space_after)
     p.paragraph_format.line_spacing = 1.15
     run = p.add_run(text)
     set_run_font(run, size, bold=bold, color=color)
@@ -80,8 +117,9 @@ def add_heading_styled(doc, text, level):
 
 
 def add_table(doc, headers, rows):
+    api = docx()
     table = doc.add_table(rows=1 + len(rows), cols=len(headers))
-    table.alignment = WD_TABLE_ALIGNMENT.CENTER
+    table.alignment = api["WD_TABLE_ALIGNMENT"].CENTER
     table.autofit = True
     for i, header in enumerate(headers):
         set_cell_text(
@@ -91,7 +129,7 @@ def add_table(doc, headers, rows):
             size=10.5,
             fill=HEADER_FILL,
             center=True,
-            color=RGBColor(255, 255, 255),
+            color=api["RGBColor"](255, 255, 255),
         )
     for r, row in enumerate(rows, start=1):
         for c, value in enumerate(row):
@@ -102,14 +140,15 @@ def add_table(doc, headers, rows):
 
 
 def add_kv_table(doc, pairs):
+    api = docx()
     table = doc.add_table(rows=len(pairs), cols=2)
-    table.alignment = WD_TABLE_ALIGNMENT.CENTER
+    table.alignment = api["WD_TABLE_ALIGNMENT"].CENTER
     for i, (key, value) in enumerate(pairs):
         set_cell_text(table.rows[i].cells[0], key, bold=True, size=10.5, fill=LABEL_FILL)
-        fill = PLACEHOLDER_FILL if str(value).startswith("【") or str(value) in {"待确认", "YYYY-MM-DD"} else None
+        fill = PLACEHOLDER_FILL if str(value).startswith("【") or str(value) in PENDING_VALUES else None
         set_cell_text(table.rows[i].cells[1], value, size=10.5, fill=fill)
-        table.rows[i].cells[0].width = Cm(4.2)
-        table.rows[i].cells[1].width = Cm(12.3)
+        table.rows[i].cells[0].width = api["Cm"](4.2)
+        table.rows[i].cells[1].width = api["Cm"](12.3)
     doc.add_paragraph()
     return table
 
@@ -118,23 +157,104 @@ def placeholder(text):
     return f"【{text}】"
 
 
+def filled(value):
+    text = "" if value is None else str(value).strip()
+    if not text or text in PENDING_VALUES:
+        return False
+    if text.startswith("【") and text.endswith("】"):
+        return False
+    if text.startswith("待实测"):
+        return False
+    return True
+
+
+def has_measured_data(item):
+    return filled(item.get("data"))
+
+
+def has_confirmed_expected(item):
+    return filled(item.get("expected"))
+
+
+def resolved_status(item):
+    explicit = (item.get("status") or "").strip()
+    if explicit in {"阻塞", "部分完成", "待确认"}:
+        return explicit
+    if has_measured_data(item):
+        return "已执行" if explicit in {"", "已执行", "未执行"} else explicit
+    if explicit == "已执行":
+        return "未执行"
+    return explicit or "未执行"
+
+
+def can_write_verdict(item, status):
+    return status in {"已执行", "部分完成"} and has_measured_data(item) and has_confirmed_expected(item)
+
+
+def resolved_conclusion(item, status):
+    conclusion = (item.get("conclusion") or "").strip()
+    if can_write_verdict(item, status):
+        return conclusion or "待确认"
+    if conclusion:
+        return "待确认"
+    if status in {"未执行", "待确认", "阻塞"}:
+        return f"{status}，不写结论"
+    return "待确认"
+
+
+def report_has_data(items):
+    return any(has_measured_data(item) for item in items)
+
+
+def is_comparison_report(plan):
+    return (plan.get("report_type") or "").startswith("多产品")
+
+
+def comparison_condition(plan):
+    env = ((plan.get("overview") or {}).get("environment") or {})
+    value = (env.get("对比条件") or "").strip()
+    if filled(value) and value != "不适用":
+        return value
+    return "待确认" if is_comparison_report(plan) else "不适用"
+
+
+def comparison_conclusion(plan):
+    if not is_comparison_report(plan):
+        return "单对象专项，本节不适用。"
+    value_method = (plan.get("value_method") or "").strip()
+    if "未统一" in value_method:
+        return "取值方式未统一，本轮暂不对比。"
+    if not filled(value_method) or comparison_condition(plan) == "待确认":
+        return "待确认"
+    overall = plan.get("overall") or {}
+    return overall.get("comparison") or placeholder("待实测且取值方式统一后填写。未统一则写本轮暂不对比。")
+
+
+def cover_note(items):
+    if report_has_data(items):
+        return "本报告已写入确认后的测试项、测试方法及已有实测结果。缺项保持待确认或未执行。"
+    return "本报告已写入确认后的测试项、概述和测试方法。实测数据、截图日志、测试结果和结论待实测后填写。"
+
+
 def build_document(plan):
-    doc = Document()
+    api = docx()
+    doc = api["Document"]()
     section = doc.sections[0]
-    section.page_width = Cm(21.0)
-    section.page_height = Cm(29.7)
-    section.left_margin = Cm(2.2)
-    section.right_margin = Cm(2.2)
-    section.top_margin = Cm(2.0)
-    section.bottom_margin = Cm(2.0)
+    section.page_width = api["Cm"](21.0)
+    section.page_height = api["Cm"](29.7)
+    section.left_margin = api["Cm"](2.2)
+    section.right_margin = api["Cm"](2.2)
+    section.top_margin = api["Cm"](2.0)
+    section.bottom_margin = api["Cm"](2.0)
 
     normal = doc.styles["Normal"]
     normal.font.name = "Arial"
-    normal.font.size = Pt(11)
-    normal._element.rPr.rFonts.set(qn("w:eastAsia"), "微软雅黑")
+    normal.font.size = api["Pt"](11)
+    normal._element.rPr.rFonts.set(api["qn"]("w:eastAsia"), "微软雅黑")
 
     module = plan.get("module") or "模块"
     special = plan.get("special_name") or "专项测试"
+    items = plan.get("confirmed_items") or []
     add_paragraph(
         doc,
         f"软件测试报告 — {module}{special}",
@@ -147,7 +267,7 @@ def build_document(plan):
     )
     add_paragraph(
         doc,
-        "本报告已写入确认后的测试项、概述和测试方法。实测数据、截图日志、测试结果和结论待实测后填写。",
+        cover_note(items),
         size=10.5,
         space_before=0,
         space_after=12,
@@ -183,7 +303,7 @@ def build_document(plan):
         [
             ["测试场景", env.get("测试场景") or "待确认"],
             ["测试设备", env.get("测试设备") or "待确认"],
-            ["对比条件", env.get("对比条件") or "不适用"],
+            ["对比条件", comparison_condition(plan)],
             ["型号与版本", env.get("型号与版本") or plan.get("versions") or "待确认"],
             ["测试日期及房间", env.get("测试日期及房间") or plan.get("date_place") or "待确认"],
         ],
@@ -211,19 +331,20 @@ def build_document(plan):
     add_heading_styled(doc, "1.5 数据记录与评定原则", 2)
     add_paragraph(doc, overview.get("principles") or placeholder("评定原则待确认"))
 
-    items = plan.get("confirmed_items") or []
     for index, item in enumerate(items, start=1):
         chapter = index + 1
+        status = resolved_status(item)
         add_heading_styled(doc, f"{chapter}. 测试项{index}：{item.get('name') or '未命名测试项'}", 1)
         add_heading_styled(doc, f"{chapter}.1 测试目的", 2)
         add_paragraph(doc, item.get("purpose") or placeholder("测试目的待确认"))
         add_heading_styled(doc, f"{chapter}.2 测试方法", 2)
+
         def sentence(label, value):
             text = (value or "待确认").rstrip("。.")
             add_paragraph(doc, f"{label}：{text}。")
 
         sentence("优先级", item.get("priority"))
-        add_paragraph(doc, "执行状态：未执行。")
+        add_paragraph(doc, f"执行状态：{status}。")
         sentence("前置条件", item.get("preconditions"))
         sentence("采集窗口", item.get("window"))
         sentence("预期结果 / 评定依据", item.get("expected"))
@@ -239,13 +360,7 @@ def build_document(plan):
         add_heading_styled(doc, f"{chapter}.5 测试结果", 2)
         add_paragraph(doc, item.get("result") or placeholder("待实测并对照预期后填写。本节不预写通过或失败。"))
         add_heading_styled(doc, f"{chapter}.6 结论", 2)
-        status = item.get("status") or ("已执行" if item.get("result") else "未执行")
-        if item.get("conclusion"):
-            add_paragraph(doc, item.get("conclusion"))
-        elif status in {"未执行", "待确认"} or not item.get("result"):
-            add_paragraph(doc, f"{status}，不写通过或不通过结论。")
-        else:
-            add_paragraph(doc, placeholder("待确认结论。"))
+        add_paragraph(doc, resolved_conclusion(item, status))
 
     conclusion_no = len(items) + 2
     add_heading_styled(doc, f"{conclusion_no}. 总体结论与建议", 1)
@@ -260,23 +375,15 @@ def build_document(plan):
                 str(i),
                 item.get("name") or "",
                 item.get("priority") or "待确认",
-                item.get("status") or ("已执行" if item.get("result") else "未执行"),
-                item.get("conclusion")
-                or (
-                    "未执行，不写结论"
-                    if not item.get("result")
-                    else "待确认"
-                ),
+                resolved_status(item),
+                resolved_conclusion(item, resolved_status(item)),
             ]
             for i, item in enumerate(items, start=1)
         ]
         or [["-", "无已确认测试项", "-", "未执行", "未执行，不写结论"]],
     )
     add_heading_styled(doc, f"{conclusion_no}.2 对比结论", 2)
-    if (plan.get("report_type") or "").startswith("多产品"):
-        add_paragraph(doc, overall.get("comparison") or placeholder("待实测且取值方式统一后填写。未统一则写本轮暂不对比。"))
-    else:
-        add_paragraph(doc, "单对象专项，本节不适用。")
+    add_paragraph(doc, comparison_conclusion(plan))
     add_heading_styled(doc, f"{conclusion_no}.3 后续建议", 2)
     if overall.get("suggestions"):
         add_paragraph(doc, overall.get("suggestions"))
@@ -302,6 +409,18 @@ def default_output(plan, project_dir):
     return Path(project_dir) / f"软件测试报告 — {module}{special}.docx"
 
 
+def unique_output(path):
+    path = Path(path)
+    if not path.exists():
+        return path
+    index = 2
+    while True:
+        candidate = path.with_name(f"{path.stem} ({index}){path.suffix}")
+        if not candidate.exists():
+            return candidate
+        index += 1
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--plan", required=True, type=Path)
@@ -309,7 +428,7 @@ def main():
     parser.add_argument("--output", type=Path)
     args = parser.parse_args()
     plan = json.loads(args.plan.read_text(encoding="utf-8"))
-    output = args.output or default_output(plan, args.project_dir)
+    output = unique_output(args.output or default_output(plan, args.project_dir))
     output.parent.mkdir(parents=True, exist_ok=True)
     build_document(plan).save(output)
     print(output)

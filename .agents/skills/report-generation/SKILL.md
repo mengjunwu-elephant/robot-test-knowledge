@@ -35,7 +35,7 @@ description: 专项测试统一入口：收集并确认测试项，编写测试�
 
 ## 4. 保存
 
-默认保存到当前测试项目目录，文件名为 `软件测试报告 — 模块名+专项名.docx`。使用者当场指定路径时，按指定路径保存。可用[填写脚本](internal/test-item-collection/scripts/fill_report_plan.py)落盘，脚本不代替确认。
+默认保存到当前测试项目目录，文件名为 `软件测试报告 — 模块名+专项名.docx`。使用者当场指定路径时，按指定路径保存。已有报告不覆盖；目标路径已存在时另存为带序号的新文件，序号从 `(2)` 起递增。可用[填写脚本](internal/test-item-collection/scripts/fill_report_plan.py)落盘，脚本不代替确认。运行前安装依赖：`python -m pip install python-docx`。
 
 生成后按[交付核对](references/generation-acceptance.md)检查最终文件。
 

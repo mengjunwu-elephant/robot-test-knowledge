@@ -30,6 +30,29 @@ def run():
   copy=root/'knowledge';shutil.copytree(ROOT,copy,ignore=shutil.ignore_patterns('.git','__pycache__'))
   f=copy/'.agents/skills/testcase-iteration/SKILL.md';f.write_text('changed',encoding='utf-8')
   assert not validate(copy)['passed'];checks.append('skill mirror drift detected')
+  legacy=root/'legacy';legacy.mkdir();(legacy/'skills').mkdir()
+  for name in ('testcase-iteration','pytest-generation'):
+   shutil.copytree(ROOT/'skills'/name,legacy/'skills'/name,ignore=shutil.ignore_patterns('__pycache__','*.pyc'))
+  def legacy_git(*args):return subprocess.check_output(['git','-C',str(legacy),*args],stderr=subprocess.PIPE).decode().strip()
+  legacy_git('init','-b','main');legacy_git('add','skills');legacy_git('-c','user.name=Offline Test','-c','user.email=offline@example.invalid','commit','-m','legacy')
+  legacy_commit=legacy_git('rev-parse','HEAD');legacy_target=root/'legacy-target'
+  legacy_result=sync(legacy,legacy_commit,legacy_target,True)
+  assert (legacy_target/'.agents/skills/testcase-iteration/SKILL.md').is_file()
+  assert (legacy_target/'.agents/skills/pytest-generation/SKILL.md').is_file()
+  assert not (legacy_target/'.agents/skills/report-generation').exists()
+  checks.append('legacy two-skill commit export')
+  current=sync(ROOT,subprocess.check_output(['git','-C',str(ROOT),'rev-parse','HEAD'],stderr=subprocess.PIPE).decode().strip(),root/'current-preview')
+  assert any(name.startswith('report-generation/') for name in current['files']);checks.append('current commit includes report skill')
+  old='c6b7b490b8540056ff5b3abbbaa9ab4d93d12b4d'
+  try:
+   subprocess.check_output(['git','-C',str(ROOT),'rev-parse',old+'^{commit}'],stderr=subprocess.PIPE)
+  except subprocess.CalledProcessError:
+   checks.append('formal v0.8.6 commit unavailable in this checkout')
+  else:
+   old_result=sync(ROOT,old,root/'old-preview')
+   assert any(name.startswith('testcase-iteration/') for name in old_result['files'])
+   assert not any(name.startswith('report-generation/') for name in old_result['files'])
+   checks.append('formal v0.8.6 commit export')
  result={'passed':True,'checks':checks,'scope':'isolated temporary Git repository; no source project changes'}
  (ROOT/'sync-test-result.json').write_text(json.dumps(result,ensure_ascii=False,indent=2)+'\n',encoding='utf-8');print(json.dumps(result))
 if __name__=='__main__':run()

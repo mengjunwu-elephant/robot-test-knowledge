@@ -9,3 +9,5 @@
 - [测试方法写法](references/method-writing.md)
 - [完成核对](references/generation-acceptance.md)
 - [填写脚本](scripts/fill_report_plan.py)
+
+运行填写脚本前安装依赖：`python -m pip install python-docx`。已有报告不覆盖，目标路径已存在时另存带序号的新文件。
