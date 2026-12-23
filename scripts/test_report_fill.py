@@ -3,6 +3,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from docx import Document
@@ -126,7 +127,53 @@ class ReportFillTests(unittest.TestCase):
             self.assertNotIn("A 优于 B", text)
             self.assertNotIn("不适用", text)
 
-    def test_unified_comparison_can_write_ranking(self):
+    def test_overall_summary_cannot_pass_when_items_pending(self):
+        plan = load_example()
+        plan["confirmed_items"][0]["conclusion"] = "通过"
+        plan["overall"] = {"summary": "所有测试项通过"}
+        with tempfile.TemporaryDirectory() as tmp:
+            text = document_text(run_fill(plan, tmp))
+            self.assertIn("待确认", text)
+            self.assertNotIn("所有测试项通过", text)
+
+    def test_pending_expected_with_note_cannot_pass(self):
+        plan = load_example()
+        item = plan["confirmed_items"][0]
+        item.update(
+            {
+                "status": "已执行",
+                "data": "有效次数 4",
+                "expected": "待确认：规格未提供阈值",
+                "conclusion": "通过",
+            }
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            text = document_text(run_fill(plan, tmp))
+            self.assertIn("2.6 结论\n待确认", text)
+            self.assertNotIn("2.6 结论\n通过", text)
+
+    def test_explicit_unexecuted_keeps_historical_data(self):
+        plan = load_example()
+        item = plan["confirmed_items"][0]
+        item.update(
+            {
+                "status": "未执行",
+                "data": "历史参考值 4",
+                "expected": "至少 3 次",
+                "result": "历史测试结果：有效次数 4",
+                "conclusion": "通过",
+            }
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            text = document_text(run_fill(plan, tmp))
+            self.assertIn("执行状态：未执行。", text)
+            self.assertIn("历史参考值 4", text)
+            self.assertIn("历史测试结果：有效次数 4", text)
+            self.assertIn("2.6 结论\n待确认", text)
+            self.assertNotIn("执行状态：已执行。", text)
+            self.assertNotIn("2.6 结论\n通过", text)
+
+    def test_comparison_without_object_data_is_pending(self):
         plan = load_example()
         plan["report_type"] = "多产品对比专项"
         plan["objects"] = "A、B"
@@ -135,8 +182,105 @@ class ReportFillTests(unittest.TestCase):
         plan["overall"] = {"comparison": "A 优于 B"}
         with tempfile.TemporaryDirectory() as tmp:
             text = document_text(run_fill(plan, tmp))
+            self.assertIn("3.2 对比结论\n待确认", text)
+            self.assertNotIn("A 优于 B", text)
+
+    def test_incomparable_value_method_does_not_rank(self):
+        plan = load_example()
+        plan["report_type"] = "多产品对比专项"
+        plan["objects"] = "A、B"
+        plan["value_method"] = "A 使用原始值，B 使用滤波值，无法直接比较"
+        plan["overview"]["environment"]["对比条件"] = "同一场地、同一固件、同一取值窗口"
+        plan["confirmed_items"][0]["object_data"] = {
+            "A": {"data": "有效次数 4"},
+            "B": {"data": "有效次数 3"},
+        }
+        plan["overall"] = {"comparison": "A 优于 B"}
+        with tempfile.TemporaryDirectory() as tmp:
+            text = document_text(run_fill(plan, tmp))
+            self.assertIn("取值方式未统一，本轮暂不对比。", text)
+            self.assertNotIn("A 优于 B", text)
+
+    def test_unified_comparison_can_write_ranking(self):
+        plan = load_example()
+        plan["report_type"] = "多产品对比专项"
+        plan["objects"] = "A、B"
+        plan["value_method"] = "统一采集入口、取值阶段和统计口径"
+        plan["overview"]["environment"]["对比条件"] = "同一场地、同一固件、同一取值窗口"
+        plan["confirmed_items"][0].update(
+            {
+                "status": "已执行",
+                "expected": "记录数大于等于 3",
+                "object_data": {
+                    "A": {"data": "有效次数 4"},
+                    "B": {"data": "有效次数 5"},
+                },
+            }
+        )
+        plan["overall"] = {"comparison": "A 优于 B"}
+        with tempfile.TemporaryDirectory() as tmp:
+            text = document_text(run_fill(plan, tmp))
             self.assertIn("A 优于 B", text)
+            self.assertIn("本轮对比对象：A、B。", text)
             self.assertNotIn("本轮暂不对比", text)
+
+    def test_comparison_ranks_only_objects_with_data(self):
+        plan = load_example()
+        plan["report_type"] = "多产品对比专项"
+        plan["objects"] = "A、B、C"
+        plan["value_method"] = "统一采集入口、取值阶段和统计口径"
+        plan["overview"]["environment"]["对比条件"] = "同一场地、同一固件、同一取值窗口"
+        plan["confirmed_items"][0]["object_data"] = {
+            "A": {"data": "有效次数 4"},
+            "B": {"data": "有效次数 5"},
+        }
+        plan["overall"] = {"comparison": "B 优于 A"}
+        with tempfile.TemporaryDirectory() as tmp:
+            text = document_text(run_fill(plan, tmp))
+            self.assertIn("B 优于 A", text)
+            self.assertIn("本轮对比对象：A、B。", text)
+            self.assertIn("未纳入对比的对象：C。", text)
+
+    def test_concurrent_saves_create_independent_files(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            target = Path(tmp) / "same.docx"
+
+            def worker(index):
+                plan = load_example()
+                plan["overview"]["purpose"] = f"并发标识 {index}"
+                plan_path = Path(tmp) / f"plan-{index}.json"
+                plan_path.write_text(json.dumps(plan, ensure_ascii=False), encoding="utf-8")
+                completed = subprocess.run(
+                    [
+                        sys.executable,
+                        "-X",
+                        "utf8",
+                        str(SCRIPT),
+                        "--plan",
+                        str(plan_path),
+                        "--project-dir",
+                        tmp,
+                        "--output",
+                        str(target),
+                    ],
+                    check=True,
+                    capture_output=True,
+                    text=True,
+                    encoding="utf-8",
+                )
+                return Path(completed.stdout.strip())
+
+            with ThreadPoolExecutor(max_workers=8) as pool:
+                outputs = list(pool.map(worker, range(8)))
+            self.assertEqual(len(set(outputs)), 8)
+            markers = []
+            for path in outputs:
+                self.assertTrue(path.exists())
+                text = document_text(path)
+                found = [f"并发标识 {index}" for index in range(8) if f"并发标识 {index}" in text]
+                self.assertEqual(len(found), 1)
+                markers.extend(found)
+            self.assertEqual(sorted(markers), [f"并发标识 {index}" for index in range(8)])
 
 
 if __name__ == "__main__":

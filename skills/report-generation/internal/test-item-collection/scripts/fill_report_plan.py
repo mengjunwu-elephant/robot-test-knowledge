@@ -1,6 +1,8 @@
 """Fill a specialized-test report with confirmed items and test methods."""
 import argparse
 import json
+import os
+import re
 from pathlib import Path
 
 NAVY = None
@@ -8,6 +10,8 @@ HEADER_FILL = "1F4E79"
 PLACEHOLDER_FILL = "FFF2CC"
 LABEL_FILL = "D6E3F0"
 PENDING_VALUES = {"", "待确认", "YYYY-MM-DD"}
+PASS_FAIL_RE = re.compile(r"(通过|不通过|未通过|失败|部分通过)")
+INCOMPARABLE_MARKERS = ("未统一", "无法直接比较", "不可比", "不能直接比较")
 
 
 def load_docx():
@@ -163,13 +167,31 @@ def filled(value):
         return False
     if text.startswith("【") and text.endswith("】"):
         return False
-    if text.startswith("待实测"):
+    if text.startswith("待实测") or text.startswith("待确认"):
         return False
     return True
 
 
+def object_records(item):
+    raw = item.get("object_data") or {}
+    records = {}
+    if isinstance(raw, dict):
+        for name, value in raw.items():
+            records[str(name)] = value if isinstance(value, dict) else {"data": value}
+    elif isinstance(raw, list):
+        for entry in raw:
+            if not isinstance(entry, dict):
+                continue
+            name = entry.get("name") or entry.get("object")
+            if name:
+                records[str(name)] = entry
+    return records
+
+
 def has_measured_data(item):
-    return filled(item.get("data"))
+    if filled(item.get("data")):
+        return True
+    return any(filled(record.get("data")) for record in object_records(item).values())
 
 
 def has_confirmed_expected(item):
@@ -178,10 +200,10 @@ def has_confirmed_expected(item):
 
 def resolved_status(item):
     explicit = (item.get("status") or "").strip()
-    if explicit in {"阻塞", "部分完成", "待确认"}:
+    if explicit in {"阻塞", "部分完成", "待确认", "未执行"}:
         return explicit
     if has_measured_data(item):
-        return "已执行" if explicit in {"", "已执行", "未执行"} else explicit
+        return "已执行" if explicit in {"", "已执行"} else explicit
     if explicit == "已执行":
         return "未执行"
     return explicit or "未执行"
@@ -206,8 +228,42 @@ def report_has_data(items):
     return any(has_measured_data(item) for item in items)
 
 
+def items_support_overall_verdict(items):
+    return bool(items) and all(can_write_verdict(item, resolved_status(item)) for item in items)
+
+
+def resolved_overall_summary(plan, items):
+    summary = ((plan.get("overall") or {}).get("summary") or "").strip()
+    if not summary:
+        return "未完成结果确认前，汇总表只登记范围和执行状态，不写通过或不通过。"
+    if PASS_FAIL_RE.search(summary) and not items_support_overall_verdict(items):
+        return "待确认"
+    return summary
+
+
 def is_comparison_report(plan):
     return (plan.get("report_type") or "").startswith("多产品")
+
+
+def parse_objects(plan):
+    raw = plan.get("objects") or ""
+    return [part.strip() for part in re.split(r"[、,，/]", str(raw)) if part.strip()]
+
+
+def comparison_object_coverage(plan):
+    names = parse_objects(plan)
+    items = plan.get("confirmed_items") or []
+    has_split = any(item.get("object_data") for item in items)
+    present = set()
+    for item in items:
+        for name, record in object_records(item).items():
+            if filled(record.get("data")):
+                present.add(name)
+    ordered = [name for name in names if name in present]
+    extras = [name for name in present if name not in names]
+    with_data = ordered + extras
+    missing = [name for name in names if name not in present]
+    return with_data, missing, has_split
 
 
 def comparison_condition(plan):
@@ -222,12 +278,36 @@ def comparison_conclusion(plan):
     if not is_comparison_report(plan):
         return "单对象专项，本节不适用。"
     value_method = (plan.get("value_method") or "").strip()
-    if "未统一" in value_method:
+    if any(marker in value_method for marker in INCOMPARABLE_MARKERS):
         return "取值方式未统一，本轮暂不对比。"
     if not filled(value_method) or comparison_condition(plan) == "待确认":
         return "待确认"
+    with_data, missing, has_split = comparison_object_coverage(plan)
+    if not has_split or len(with_data) < 2:
+        return "待确认"
     overall = plan.get("overall") or {}
-    return overall.get("comparison") or placeholder("待实测且取值方式统一后填写。未统一则写本轮暂不对比。")
+    ranking = overall.get("comparison") or placeholder("待实测且取值方式统一后填写。未统一则写本轮暂不对比。")
+    ranking = ranking.rstrip("。.") + "。"
+    ranking += f"本轮对比对象：{'、'.join(with_data)}。"
+    if missing:
+        ranking += f"未纳入对比的对象：{'、'.join(missing)}。"
+    return ranking
+
+
+def format_object_section(item, field, fallback):
+    records = object_records(item)
+    lines = []
+    if filled(item.get(field)):
+        lines.append(str(item.get(field)))
+    for name, record in records.items():
+        value = record.get(field)
+        if filled(value):
+            lines.append(f"{name}：{value}")
+        elif field == "data":
+            lines.append(f"{name}：待确认")
+    if lines:
+        return "\n".join(lines)
+    return item.get(field) or placeholder(fallback)
 
 
 def cover_note(items):
@@ -354,11 +434,11 @@ def build_document(plan):
         for step_no, step in enumerate(steps, start=1):
             add_paragraph(doc, f"{step_no}. {step}")
         add_heading_styled(doc, f"{chapter}.3 实测数据", 2)
-        add_paragraph(doc, item.get("data") or placeholder("待实测后填写。不以单点代替全程。"))
+        add_paragraph(doc, format_object_section(item, "data", "待实测后填写。不以单点代替全程。"))
         add_heading_styled(doc, f"{chapter}.4 实测截图日志", 2)
-        add_paragraph(doc, item.get("evidence") or placeholder("待实测后填写证据位置。"))
+        add_paragraph(doc, format_object_section(item, "evidence", "待实测后填写证据位置。"))
         add_heading_styled(doc, f"{chapter}.5 测试结果", 2)
-        add_paragraph(doc, item.get("result") or placeholder("待实测并对照预期后填写。本节不预写通过或失败。"))
+        add_paragraph(doc, format_object_section(item, "result", "待实测并对照预期后填写。本节不预写通过或失败。"))
         add_heading_styled(doc, f"{chapter}.6 结论", 2)
         add_paragraph(doc, resolved_conclusion(item, status))
 
@@ -366,7 +446,7 @@ def build_document(plan):
     add_heading_styled(doc, f"{conclusion_no}. 总体结论与建议", 1)
     add_heading_styled(doc, f"{conclusion_no}.1 测试结论汇总", 2)
     overall = plan.get("overall") or {}
-    add_paragraph(doc, overall.get("summary") or "未完成结果确认前，汇总表只登记范围和执行状态，不写通过或不通过。")
+    add_paragraph(doc, resolved_overall_summary(plan, items))
     add_table(
         doc,
         ["序号", "测试项", "优先级", "执行状态", "测试结论"],
@@ -409,16 +489,31 @@ def default_output(plan, project_dir):
     return Path(project_dir) / f"软件测试报告 — {module}{special}.docx"
 
 
-def unique_output(path):
+def candidate_outputs(path):
     path = Path(path)
-    if not path.exists():
-        return path
+    yield path
     index = 2
     while True:
-        candidate = path.with_name(f"{path.stem} ({index}){path.suffix}")
-        if not candidate.exists():
-            return candidate
+        yield path.with_name(f"{path.stem} ({index}){path.suffix}")
         index += 1
+
+
+def save_exclusive(doc, path):
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    for candidate in candidate_outputs(path):
+        try:
+            fd = os.open(str(candidate), os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+        except FileExistsError:
+            continue
+        os.close(fd)
+        try:
+            doc.save(candidate)
+        except Exception:
+            candidate.unlink(missing_ok=True)
+            raise
+        return candidate
+    raise RuntimeError("unable to allocate report output path")
 
 
 def main():
@@ -428,9 +523,10 @@ def main():
     parser.add_argument("--output", type=Path)
     args = parser.parse_args()
     plan = json.loads(args.plan.read_text(encoding="utf-8"))
-    output = unique_output(args.output or default_output(plan, args.project_dir))
-    output.parent.mkdir(parents=True, exist_ok=True)
-    build_document(plan).save(output)
+    output = save_exclusive(
+        build_document(plan),
+        args.output or default_output(plan, args.project_dir),
+    )
     print(output)
 
 

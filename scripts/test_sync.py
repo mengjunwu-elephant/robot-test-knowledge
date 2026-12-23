@@ -53,6 +53,22 @@ def run():
    assert any(name.startswith('testcase-iteration/') for name in old_result['files'])
    assert not any(name.startswith('report-generation/') for name in old_result['files'])
    checks.append('formal v0.8.6 commit export')
+  partial=root/'partial';partial.mkdir();(partial/'skills').mkdir()
+  for name in ('testcase-iteration','pytest-generation'):
+   shutil.copytree(ROOT/'skills'/name,partial/'skills'/name,ignore=shutil.ignore_patterns('__pycache__','*.pyc'))
+  (partial/'skills'/'report-generation').mkdir()
+  (partial/'skills'/'report-generation'/'references.md').write_text('partial',encoding='utf-8')
+  def partial_git(*args):return subprocess.check_output(['git','-C',str(partial),*args],stderr=subprocess.PIPE).decode().strip()
+  partial_git('init','-b','main');partial_git('add','skills');partial_git('-c','user.name=Offline Test','-c','user.email=offline@example.invalid','commit','-m','partial')
+  partial_commit=partial_git('rev-parse','HEAD');partial_target=root/'partial-target'
+  (partial_target/'.agents/skills/report-generation').mkdir(parents=True)
+  (partial_target/'.agents/skills/report-generation'/'SKILL.md').write_text('existing',encoding='utf-8')
+  try:sync(partial,partial_commit,partial_target,True)
+  except ValueError:checks.append('incomplete report skill refused')
+  else:raise AssertionError('incomplete report skill accepted')
+  assert (partial_target/'.agents/skills/report-generation'/'SKILL.md').read_text(encoding='utf-8')=='existing'
+  assert not (partial_target/'.agents/skills/report-generation'/'references.md').exists()
+  assert not (partial_target/'knowledge.lock.json').exists()
  result={'passed':True,'checks':checks,'scope':'isolated temporary Git repository; no source project changes'}
  (ROOT/'sync-test-result.json').write_text(json.dumps(result,ensure_ascii=False,indent=2)+'\n',encoding='utf-8');print(json.dumps(result))
 if __name__=='__main__':run()

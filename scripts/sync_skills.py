@@ -4,12 +4,20 @@ KNOWN=('testcase-iteration','pytest-generation','report-generation')
 REQUIRED=('testcase-iteration','pytest-generation')
 def git(repo,*args):
  return subprocess.check_output(['git','-C',str(repo),*args],stderr=subprocess.PIPE)
+def skill_names_in_payload(payload):
+ return sorted({name.split('/',1)[0] for name in payload})
 def present_skills(payload):
  names=[]
+ for name in skill_names_in_payload(payload):
+  if name in KNOWN and name+'/SKILL.md' not in payload:
+   raise ValueError('incomplete skill '+name)
  for name in KNOWN:
   if name+'/SKILL.md' in payload: names.append(name)
  for name in REQUIRED:
   if name not in names: raise ValueError('missing skill '+name)
+ payload_skills=set(skill_names_in_payload(payload))
+ if payload_skills-set(names):
+  raise ValueError('skill files without matching skill list')
  return names
 def sync(repo,revision,target,apply=False):
  if not re.fullmatch(r'[0-9a-f]{40}',revision):raise ValueError('revision must be full 40-character lowercase commit')
@@ -25,6 +33,7 @@ def sync(repo,revision,target,apply=False):
   if mode!='100644' or kind!='blob' or '..' in relative.parts:raise ValueError('unsafe package entry '+name)
   payload[relative.as_posix()]=git(repo,'cat-file','blob',oid)
  names=present_skills(payload)
+ payload={key:value for key,value in payload.items() if key.split('/',1)[0] in names}
  for name in names:
   if (dest/name).exists():raise FileExistsError('refusing overwrite '+name)
  info={'schema_version':1,'revision':revision,'files':{n:hashlib.sha256(b).hexdigest() for n,b in payload.items()}}
