@@ -37,6 +37,8 @@ description: 专项测试统一入口：收集并确认测试项，编写测试�
 
 默认保存到当前测试项目目录，文件名为 `软件测试报告 — 模块名+专项名.docx`。使用者当场指定路径时，按指定路径保存。已有报告不覆盖；目标路径已存在时另存为带序号的新文件，序号从 `(2)` 起递增。可用[填写脚本](internal/test-item-collection/scripts/fill_report_plan.py)落盘，脚本不代替确认。运行前安装依赖：`python -m pip install python-docx`。
 
+填写对比计划时，在取值方式经确认统一后设置 `value_method_unified: true`，并保留 `value_method` 的具体说明。已明确未统一时填 `false`。在同一测试项的 `object_data` 中按已登记对象填本轮实测。`overall.comparison` 用对象全名写成一条次序，例如 `样机 A 优于 样机 B 优于 样机 C`。各对象准备记录填写在 `overview.object_preparation`，以对象全名为键，字段名与模板一致。未确认的对比可只保留各对象数据。
+
 生成后按[交付核对](references/generation-acceptance.md)检查最终文件。
 
 ## 5. 交付

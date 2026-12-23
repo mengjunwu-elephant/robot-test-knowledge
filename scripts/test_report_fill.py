@@ -17,6 +17,19 @@ def load_example():
     return json.loads(EXAMPLE.read_text(encoding="utf-8"))
 
 
+def comparison_plan(objects="A、B"):
+    plan = load_example()
+    plan.update(
+        report_type="多产品对比专项",
+        objects=objects,
+        value_method="峰值，统一采集窗口和统计口径",
+        value_method_unified=True,
+        overall={"comparison": "A 优于 B"},
+    )
+    plan["overview"]["environment"]["对比条件"] = "同一场地、同一固件、同一取值窗口"
+    return plan
+
+
 def run_fill(plan, project_dir, output=None):
     plan_path = Path(project_dir) / "plan.json"
     plan_path.write_text(json.dumps(plan, ensure_ascii=False, indent=2), encoding="utf-8")
@@ -240,6 +253,161 @@ class ReportFillTests(unittest.TestCase):
             self.assertIn("B 优于 A", text)
             self.assertIn("本轮对比对象：A、B。", text)
             self.assertIn("未纳入对比的对象：C。", text)
+
+    def test_measurement_placeholders_do_not_count_but_zero_does(self):
+        for data, status, verdict in [
+            ("未执行", "未执行", "待确认"),
+            ("暂无数据", "未执行", "待确认"),
+            ({"记录": []}, "未执行", "待确认"),
+            ({"记录": ["未执行"]}, "未执行", "待确认"),
+            (0, "已执行", "通过"),
+            (False, "已执行", "通过"),
+        ]:
+            with self.subTest(data=data), tempfile.TemporaryDirectory() as tmp:
+                plan = load_example()
+                item = plan["confirmed_items"][0]
+                item.update(data=data, expected="异常次数为 0", conclusion="通过")
+                text = document_text(run_fill(plan, tmp))
+                self.assertIn(f"执行状态：{status}。", text)
+                self.assertIn(f"2.6 结论\n{verdict}", text)
+                self.assertEqual("及已有实测结果" in text, status == "已执行")
+
+    def test_missing_acceptance_standard_cannot_authorize_a_verdict(self):
+        plan = load_example()
+        plan["confirmed_items"][0].update(data="有效次数 4", expected="无验收标准", conclusion="通过")
+        with tempfile.TemporaryDirectory() as tmp:
+            text = document_text(run_fill(plan, tmp))
+            self.assertIn("执行状态：已执行。", text)
+            self.assertIn("2.6 结论\n待确认", text)
+
+    def test_overall_verdict_uses_confirmed_item_conclusions(self):
+        for conclusion, status, summary in [
+            ("不通过", "已执行", "通过 0 项，不通过 1 项。"),
+            ("通过", "已执行", "通过 1 项，不通过 0 项。"),
+            ("通过（本轮指标已核实）", "已执行", "通过 1 项，不通过 0 项。"),
+            ("", "已执行", "待确认"),
+            ("待确认：待复核", "已执行", "待确认"),
+            ("部分样本通过", "部分完成", "待确认"),
+        ]:
+            with self.subTest(conclusion=conclusion, status=status), tempfile.TemporaryDirectory() as tmp:
+                plan = load_example()
+                plan["pending_items"] = []
+                plan["confirmed_items"][0].update(status=status, data="有效次数 1", expected="至少 3 次", conclusion=conclusion)
+                plan["overall"] = {"summary": "所有指标符合验收要求，平均耗时 6 ms。通过串口读取 4 次。"}
+                text = document_text(run_fill(plan, tmp))
+                self.assertIn(f"3.1 测试结论汇总\n{summary}\n平均耗时 6 ms。通过串口读取 4 次。", text)
+                self.assertNotIn("所有指标符合验收要求", text)
+
+    def test_overall_verdict_preserves_evidence_following_a_colon(self):
+        plan = load_example()
+        plan["overall"] = {"summary": "本轮结论为通过：有效次数 4。"}
+        with tempfile.TemporaryDirectory() as tmp:
+            text = document_text(run_fill(plan, tmp))
+            self.assertIn("3.1 测试结论汇总\n待确认\n有效次数 4。", text)
+            self.assertNotIn("本轮结论为通过", text)
+
+    def test_comparison_excludes_historical_data_and_does_not_combine_test_items(self):
+        plan = comparison_plan()
+        item = plan["confirmed_items"][0]
+        item.update(status="未执行", object_data={"A": "历史参考值 4", "B": "历史参考值 2"})
+        with tempfile.TemporaryDirectory() as tmp:
+            text = document_text(run_fill(plan, tmp))
+            self.assertIn("3.2 对比结论\n待确认", text)
+            self.assertIn("历史参考值 4", text)
+            self.assertIn("历史参考值 2", text)
+            self.assertNotIn("及已有实测结果", text)
+            self.assertNotIn("A 优于 B", text)
+        item.update(status="已执行", name="响应时间", object_data={"A": "10 ms"})
+        plan["confirmed_items"].append(dict(item, name="有效次数", object_data={"B": "20 次"}))
+        with tempfile.TemporaryDirectory() as tmp:
+            text = document_text(run_fill(plan, tmp))
+            self.assertIn("4.2 对比结论\n待确认", text)
+            self.assertNotIn("A 优于 B", text)
+
+    def test_comparison_requires_confirmed_measurement_method(self):
+        plan = comparison_plan()
+        plan["confirmed_items"][0]["object_data"] = {"A": "10 ms", "B": "5 ms"}
+        plan.pop("value_method_unified")
+        with tempfile.TemporaryDirectory() as tmp:
+            text = document_text(run_fill(plan, tmp))
+            self.assertIn("3.2 对比结论\n待确认", text)
+            self.assertNotIn("A 优于 B", text)
+        plan["value_method"] = "A 取峰值，B 取均值"
+        for unified in [None, True]:
+            with self.subTest(unified=unified), tempfile.TemporaryDirectory() as tmp:
+                plan["value_method_unified"] = unified
+                text = document_text(run_fill(plan, tmp))
+                self.assertIn("取值方式未统一，本轮暂不对比。", text)
+                self.assertNotIn("A 优于 B", text)
+        plan["value_method"] = "两款样机均记录峰值"
+        plan["value_method_unified"] = False
+        with tempfile.TemporaryDirectory() as tmp:
+            text = document_text(run_fill(plan, tmp))
+            self.assertIn("取值方式未统一，本轮暂不对比。", text)
+            self.assertIn("下一轮统一采集入口", text)
+        plan.update(value_method="A 取峰值，B 取峰值（同一窗口）", value_method_unified=True)
+        with tempfile.TemporaryDirectory() as tmp:
+            text = document_text(run_fill(plan, tmp))
+            self.assertIn("3.2 对比结论\nA 优于 B。", text)
+
+    def test_comparison_rejects_rankings_with_uncovered_or_undeclared_objects(self):
+        plan = comparison_plan(["A", "B", "C"])
+        plan["confirmed_items"][0]["object_data"] = {"A": "4 次", "B": "2 次", "D": "6 次"}
+        for ranking in ["C 优于 A 优于 B", "D 优于 A", "A 优于 B。C 列首位", "A 优于 B，B 优于 A", "A 优于 B 优于 A"]:
+            with self.subTest(ranking=ranking), tempfile.TemporaryDirectory() as tmp:
+                plan["overall"]["comparison"] = ranking
+                text = document_text(run_fill(plan, tmp))
+                self.assertIn("3.2 对比结论\n待确认", text)
+                self.assertNotIn(ranking, text)
+        plan["overall"]["comparison"] = "A 优于 B"
+        with tempfile.TemporaryDirectory() as tmp:
+            text = document_text(run_fill(plan, tmp))
+            self.assertIn("A 优于 B。本轮对比对象：A、B。未纳入对比的对象：C。", text)
+        plan["confirmed_items"][0]["object_data"]["C"] = "1 次"
+        plan["overall"]["comparison"] = "A 优于 B 优于 C。"
+        with tempfile.TemporaryDirectory() as tmp:
+            text = document_text(run_fill(plan, tmp))
+            self.assertIn("A 优于 B 优于 C。本轮对比对象：A、B、C。", text)
+
+    def test_result_field_preserves_observations_and_removes_verdicts(self):
+        plan = load_example()
+        item = plan["confirmed_items"][0]
+        item.update(result="该项通过。", comparison_note="结论：通过")
+        with tempfile.TemporaryDirectory() as tmp:
+            document = Document(run_fill(plan, tmp))
+            results = next(table for table in document.tables if table.rows[0].cells[0].text == "验证项")
+            self.assertEqual(results.cell(1, 2).text, "待确认")
+            self.assertEqual(results.cell(1, 3).text, "待确认")
+        item["result"] = "通过串口读取到 4 次，因此该项测试通过。失败次数为 0。"
+        item["object_data"] = {"A": {"result": "测试通过（记录齐全）"}, "B": {"result": "不通过"}}
+        with tempfile.TemporaryDirectory() as tmp:
+            document = Document(run_fill(plan, tmp))
+            results = next(table for table in document.tables if table.rows[0].cells[0].text == "验证项")
+            self.assertEqual(results.cell(1, 2).text, "通过串口读取到 4 次，失败次数为 0。\nA：记录齐全")
+
+    def test_generated_report_preserves_template_tables_by_report_type(self):
+        plan = comparison_plan(["A", "B", "C"])
+        plan["overview"]["object_preparation"] = {"A": {"采集入口及处理链路": "串口 UART1"}}
+        plan["confirmed_items"][0].update(condition="1-01，静止", object_data={"A": 0, "B": "5 ms"})
+        with tempfile.TemporaryDirectory() as tmp:
+            document = Document(run_fill(plan, tmp))
+            tables = {table.rows[0].cells[0].text: table for table in document.tables}
+            preparation = tables["准备记录项目"]
+            self.assertEqual([cell.text for cell in preparation.rows[0].cells], ["准备记录项目", "A", "B", "C"])
+            self.assertEqual(preparation.cell(2, 1).text, "串口 UART1")
+            measurements = tables["工况编号及条件"]
+            self.assertEqual([cell.text for cell in measurements.rows[0].cells], ["工况编号及条件", "A实测", "B实测", "C实测"])
+            self.assertEqual([cell.text for cell in measurements.rows[1].cells], ["1-01，静止", "0", "5 ms", "待确认"])
+            self.assertIn("验证项", tables)
+        with tempfile.TemporaryDirectory() as tmp:
+            document = Document(run_fill(load_example(), tmp))
+            tables = {table.rows[0].cells[0].text: table for table in document.tables}
+            paragraphs = {paragraph.text for paragraph in document.paragraphs}
+            self.assertNotIn("准备记录项目", tables)
+            self.assertNotIn("3.2 对比结论", paragraphs)
+            self.assertIn("3.2 后续建议", paragraphs)
+            self.assertEqual([cell.text for cell in tables["工况编号及条件"].rows[0].cells],
+                             ["工况编号及条件", "次数/时长", "实测记录", "证据索引"])
 
     def test_concurrent_saves_create_independent_files(self):
         with tempfile.TemporaryDirectory() as tmp:

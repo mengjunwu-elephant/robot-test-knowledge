@@ -10,8 +10,40 @@ HEADER_FILL = "1F4E79"
 PLACEHOLDER_FILL = "FFF2CC"
 LABEL_FILL = "D6E3F0"
 PENDING_VALUES = {"", "待确认", "YYYY-MM-DD"}
-PASS_FAIL_RE = re.compile(r"(通过|不通过|未通过|失败|部分通过)")
-INCOMPARABLE_MARKERS = ("未统一", "无法直接比较", "不可比", "不能直接比较")
+NO_MEASUREMENT = (
+    "未执行", "未实测", "未测试", "未采集", "未提供", "暂无数据", "暂无实测", "无数据",
+    "无实测", "无有效数据", "无记录", "没有实测", "尚无数据", "待填", "待补", "历史", "上轮",
+)
+UNKNOWN_EXPECTED = ("无验收", "无预期", "未设定", "未确认", "未提供", "未定义", "尚未", "暂无", "待定", "未知", "不适用")
+PASS_WORDS = "通过|合格|达标"
+FAIL_WORDS = "不通过|未通过|失败|不合格|不达标|未达标"
+VERDICT_WORDS = (
+    rf"通过了?验收|{FAIL_WORDS}|部分通过|{PASS_WORDS}|"
+    r"(?:不符合|符合|未满足|满足|未达到|达到)(?:已确认的?)?(?:预期|验收要求|验收标准|准出标准|规格要求)"
+)
+RESULT_VERDICT_RE = re.compile(
+    rf"(?:因此|所以|据此|由此)?\s*(?:(?:结果|结论|判定)(?:为|[:：])?\s*)?"
+    rf"(?:本项|该项|本轮|本次|各项|所有测试项|所有指标|全部指标)?\s*(?:测试|验收)?\s*"
+    rf"(?:(?:结果|结论|判定)(?:为|[:：])?\s*)?(?:均|全部|共有|已)?\s*(?:\d+\s*项\s*)?"
+    rf"(?:{VERDICT_WORDS})(?:\s*\d+\s*项)?(?:[（(](.+)[）)]|[：:]\s*(.+))?[！!]?"
+)
+RANK_RELATION = r"优于|劣于|等于|相当于|[><=＞＜＝]"
+METHOD_NAMES = re.compile(
+    r"峰峰值|峰值|均值|中位数|最大值|最小值|末值|瞬时值|累计值|原始值|滤波值|上升沿|下降沿|\bp\d+(?:\.\d+)?\b"
+)
+INCOMPARABLE_MARKERS = ("未统一", "无法直接比较", "不可比", "不能直接比较", "口径不同", "口径不一致")
+INCOMPARABLE_CONCLUSION = "取值方式未统一，本轮暂不对比。"
+LEGACY_UNIFIED_METHOD = "统一采集入口、取值阶段和统计口径"
+CURRENT_STATUSES = {"已执行", "部分完成"}
+TEMPLATE = Path(__file__).resolve().parents[3] / "assets/templates/专项测试报告模板_v1.0.docx"
+PREPARATION_FIELDS = (
+    "产品型号、软硬件及工具版本",
+    "采集入口及处理链路",
+    "安装位置、高度及朝向",
+    "坐标、单位及换算方法",
+    "取值阶段与有效标志",
+    "时间同步及测量精度",
+)
 
 
 def load_docx():
@@ -117,7 +149,9 @@ def add_paragraph(doc, text, *, size=11, bold=False, space_before=6, space_after
 
 def add_heading_styled(doc, text, level):
     size = 18 if level == 1 else 16
-    return add_paragraph(doc, text, size=size, bold=True, space_before=14, space_after=8, color=NAVY)
+    heading = add_paragraph(doc, text, size=size, bold=True, space_before=14, space_after=8, color=NAVY)
+    heading.paragraph_format.keep_with_next = True
+    return heading
 
 
 def add_table(doc, headers, rows):
@@ -162,6 +196,9 @@ def placeholder(text):
 
 
 def filled(value):
+    if isinstance(value, (dict, list)):
+        entries = value.values() if isinstance(value, dict) else value
+        return any(filled(entry) for entry in entries)
     text = "" if value is None else str(value).strip()
     if not text or text in PENDING_VALUES:
         return False
@@ -170,6 +207,15 @@ def filled(value):
     if text.startswith("待实测") or text.startswith("待确认"):
         return False
     return True
+
+
+def measured(value):
+    if isinstance(value, (dict, list)):
+        entries = value.values() if isinstance(value, dict) else value
+        return any(measured(entry) for entry in entries)
+    text = str(value).strip()
+    return (filled(value) and text.lower() not in {"n/a", "-", "—", "未测"}
+            and not text.startswith((*NO_MEASUREMENT, "未测：", "未测:")))
 
 
 def object_records(item):
@@ -189,13 +235,15 @@ def object_records(item):
 
 
 def has_measured_data(item):
-    if filled(item.get("data")):
+    if measured(item.get("data")):
         return True
-    return any(filled(record.get("data")) for record in object_records(item).values())
+    return any(measured(record.get("data")) for record in object_records(item).values())
 
 
 def has_confirmed_expected(item):
-    return filled(item.get("expected"))
+    expected = item.get("expected")
+    text = str(expected).strip()
+    return filled(expected) and text.lower() not in {"n/a", "-", "—"} and not text.startswith(UNKNOWN_EXPECTED)
 
 
 def resolved_status(item):
@@ -210,7 +258,7 @@ def resolved_status(item):
 
 
 def can_write_verdict(item, status):
-    return status in {"已执行", "部分完成"} and has_measured_data(item) and has_confirmed_expected(item)
+    return status in CURRENT_STATUSES and has_measured_data(item) and has_confirmed_expected(item)
 
 
 def resolved_conclusion(item, status):
@@ -225,20 +273,31 @@ def resolved_conclusion(item, status):
 
 
 def report_has_data(items):
-    return any(has_measured_data(item) for item in items)
+    return any(resolved_status(item) != "未执行" and has_measured_data(item) for item in items)
 
 
-def items_support_overall_verdict(items):
-    return bool(items) and all(can_write_verdict(item, resolved_status(item)) for item in items)
+def item_verdict(item):
+    if resolved_status(item) != "已执行":
+        return None
+    conclusion = resolved_conclusion(item, "已执行").rstrip("。.!！")
+    match = re.fullmatch(rf"({FAIL_WORDS}|{PASS_WORDS})(?:[：:].+|[（(].+[）)])?", conclusion)
+    if match:
+        return "通过" if re.fullmatch(PASS_WORDS, match[1]) else "不通过"
 
 
 def resolved_overall_summary(plan, items):
     summary = ((plan.get("overall") or {}).get("summary") or "").strip()
     if not summary:
         return "未完成结果确认前，汇总表只登记范围和执行状态，不写通过或不通过。"
-    if PASS_FAIL_RE.search(summary) and not items_support_overall_verdict(items):
-        return "待确认"
-    return summary
+    has_verdict, observation = split_verdict_observations(summary)
+    if not has_verdict:
+        return summary
+    verdicts = [item_verdict(item) for item in items]
+    if not verdicts or None in verdicts or plan.get("pending_items"):
+        resolved = "待确认"
+    else:
+        resolved = f"通过 {verdicts.count('通过')} 项，不通过 {verdicts.count('不通过')} 项。"
+    return f"{resolved}\n{observation}" if observation else resolved
 
 
 def is_comparison_report(plan):
@@ -247,23 +306,50 @@ def is_comparison_report(plan):
 
 def parse_objects(plan):
     raw = plan.get("objects") or ""
-    return [part.strip() for part in re.split(r"[、,，/]", str(raw)) if part.strip()]
+    parts = raw if isinstance(raw, list) else re.split(r"[、,，/]", raw)
+    return list(dict.fromkeys(str(part).strip() for part in parts if str(part).strip()))
 
 
-def comparison_object_coverage(plan):
-    names = parse_objects(plan)
-    items = plan.get("confirmed_items") or []
-    has_split = any(item.get("object_data") for item in items)
-    present = set()
+def comparison_object_coverage(items, names):
     for item in items:
-        for name, record in object_records(item).items():
-            if filled(record.get("data")):
-                present.add(name)
-    ordered = [name for name in names if name in present]
-    extras = [name for name in present if name not in names]
-    with_data = ordered + extras
-    missing = [name for name in names if name not in present]
-    return with_data, missing, has_split
+        if resolved_status(item) in CURRENT_STATUSES:
+            records = object_records(item)
+            yield {name for name in names if measured(records.get(name, {}).get("data"))}
+
+
+def ranking_scope(ranking, names):
+    if len(names) < 2 or not isinstance(ranking, str):
+        return set()
+    alternatives = "|".join(re.escape(name) for name in sorted(names, key=len, reverse=True))
+    chain = ranking.strip().rstrip("。.!！")
+    first = re.match(rf"({alternatives})(?=\s*(?:{RANK_RELATION}))", chain)
+    if not first:
+        return set()
+    following = re.compile(rf"\s*(?:{RANK_RELATION})\s*({alternatives})")
+    participants = {first[1]}
+    offset = first.end()
+    while offset < len(chain):
+        relation = following.match(chain, offset)
+        if not relation or relation[1] in participants:
+            return set()
+        participants.add(relation[1])
+        offset = relation.end()
+    return participants
+
+
+def comparison_methods_disagree(description, names):
+    if len(names) < 2:
+        return False
+    alternatives = "|".join(re.escape(name) for name in sorted(names, key=len, reverse=True))
+    assigned = re.findall(
+        rf"(?:^|[，,。；;、\n])\s*({alternatives})\s*(?:使用|采用|取|用)\s*([^，,。；;、\n]+)", description,
+    )
+    methods = {}
+    for name, value in assigned:
+        statistics = METHOD_NAMES.findall(value.casefold().replace("平均值", "均值"))
+        if statistics:
+            methods.setdefault(name, set()).update(statistics)
+    return len({frozenset(statistics) for statistics in methods.values()}) > 1
 
 
 def comparison_condition(plan):
@@ -275,20 +361,25 @@ def comparison_condition(plan):
 
 
 def comparison_conclusion(plan):
-    if not is_comparison_report(plan):
-        return "单对象专项，本节不适用。"
     value_method = (plan.get("value_method") or "").strip()
-    if any(marker in value_method for marker in INCOMPARABLE_MARKERS):
-        return "取值方式未统一，本轮暂不对比。"
+    unified = plan.get("value_method_unified")
+    names = parse_objects(plan)
+    if (unified is False or any(marker in value_method for marker in INCOMPARABLE_MARKERS)
+            or comparison_methods_disagree(value_method, names)):
+        return INCOMPARABLE_CONCLUSION
     if not filled(value_method) or comparison_condition(plan) == "待确认":
         return "待确认"
-    with_data, missing, has_split = comparison_object_coverage(plan)
-    if not has_split or len(with_data) < 2:
+    if unified is not True and not (unified is None and value_method == LEGACY_UNIFIED_METHOD):
         return "待确认"
-    overall = plan.get("overall") or {}
-    ranking = overall.get("comparison") or placeholder("待实测且取值方式统一后填写。未统一则写本轮暂不对比。")
-    ranking = ranking.rstrip("。.") + "。"
-    ranking += f"本轮对比对象：{'、'.join(with_data)}。"
+    ranking = (plan.get("overall") or {}).get("comparison")
+    participants = ranking_scope(ranking, names)
+    coverage = comparison_object_coverage(plan.get("confirmed_items") or [], names)
+    if not participants or not any(participants <= group for group in coverage):
+        return "待确认"
+    ranked = [name for name in names if name in participants]
+    missing = [name for name in names if name not in participants]
+    ranking = ranking.strip().rstrip("。.!！") + "。"
+    ranking += f"本轮对比对象：{'、'.join(ranked)}。"
     if missing:
         ranking += f"未纳入对比的对象：{'、'.join(missing)}。"
     return ranking
@@ -307,7 +398,30 @@ def format_object_section(item, field, fallback):
             lines.append(f"{name}：待确认")
     if lines:
         return "\n".join(lines)
-    return item.get(field) or placeholder(fallback)
+    return str(item[field]) if item.get(field) else placeholder(fallback)
+
+
+def split_verdict_observations(value):
+    if not filled(value):
+        return False, ""
+    text = str(value).strip()
+    parts = re.split(r"([，,。；;\n]+)", text)
+    observations = []
+    has_verdict = False
+    for i in range(0, len(parts), 2):
+        clause = parts[i].strip()
+        verdict = RESULT_VERDICT_RE.fullmatch(clause)
+        if verdict:
+            has_verdict = True
+            clause = (verdict[1] or verdict[2] or "").strip()
+        if clause:
+            separator = parts[i + 1] if i + 1 < len(parts) else ""
+            observations.append(clause + separator)
+    return has_verdict, "".join(observations).rstrip("，,；;\n")
+
+
+def result_observation(value):
+    return split_verdict_observations(value)[1]
 
 
 def cover_note(items):
@@ -318,23 +432,17 @@ def cover_note(items):
 
 def build_document(plan):
     api = docx()
-    doc = api["Document"]()
-    section = doc.sections[0]
-    section.page_width = api["Cm"](21.0)
-    section.page_height = api["Cm"](29.7)
-    section.left_margin = api["Cm"](2.2)
-    section.right_margin = api["Cm"](2.2)
-    section.top_margin = api["Cm"](2.0)
-    section.bottom_margin = api["Cm"](2.0)
-
-    normal = doc.styles["Normal"]
-    normal.font.name = "Arial"
-    normal.font.size = api["Pt"](11)
-    normal._element.rPr.rFonts.set(api["qn"]("w:eastAsia"), "微软雅黑")
+    doc = api["Document"](TEMPLATE)
+    doc._body.clear_content()
 
     module = plan.get("module") or "模块"
     special = plan.get("special_name") or "专项测试"
     items = plan.get("confirmed_items") or []
+    comparison = is_comparison_report(plan)
+    objects = parse_objects(plan) if comparison else []
+    registered_objects = plan.get("objects") or module
+    if isinstance(registered_objects, list):
+        registered_objects = "、".join(str(name) for name in registered_objects)
     add_paragraph(
         doc,
         f"软件测试报告 — {module}{special}",
@@ -361,7 +469,7 @@ def build_document(plan):
             ("项目名称", plan.get("project_name") or "待确认"),
             ("专项名称", special),
             ("报告类型", plan.get("report_type") or "单对象专项"),
-            ("被测对象", plan.get("objects") or module),
+            ("被测对象", registered_objects),
             ("型号与版本", plan.get("versions") or "待确认"),
             ("测试日期及场地", plan.get("date_place") or "待确认"),
             ("测试负责人", plan.get("owner") or "待确认"),
@@ -408,6 +516,15 @@ def build_document(plan):
         )
     add_heading_styled(doc, "1.4 测试准备：坐标、安装与读取链路", 2)
     add_paragraph(doc, overview.get("preparation") or placeholder("测试准备待确认"))
+    if comparison:
+        preparation = overview.get("object_preparation") or {}
+        columns = objects or ["待确认对象"]
+        add_table(
+            doc,
+            ["准备记录项目", *columns],
+            [[field, *((preparation.get(name) or {}).get(field) or "待确认" for name in columns)]
+             for field in PREPARATION_FIELDS],
+        )
     add_heading_styled(doc, "1.5 数据记录与评定原则", 2)
     add_paragraph(doc, overview.get("principles") or placeholder("评定原则待确认"))
 
@@ -420,7 +537,7 @@ def build_document(plan):
         add_heading_styled(doc, f"{chapter}.2 测试方法", 2)
 
         def sentence(label, value):
-            text = (value or "待确认").rstrip("。.")
+            text = str(value if filled(value) else "待确认").rstrip("。.")
             add_paragraph(doc, f"{label}：{text}。")
 
         sentence("优先级", item.get("priority"))
@@ -434,11 +551,39 @@ def build_document(plan):
         for step_no, step in enumerate(steps, start=1):
             add_paragraph(doc, f"{step_no}. {step}")
         add_heading_styled(doc, f"{chapter}.3 实测数据", 2)
-        add_paragraph(doc, format_object_section(item, "data", "待实测后填写。不以单点代替全程。"))
+        records = object_records(item)
+        condition = item.get("condition") or "待确认"
+        if comparison:
+            columns = list(dict.fromkeys([*objects, *records])) or ["待确认对象"]
+            if filled(item.get("data")):
+                add_paragraph(doc, f"汇总记录：{item['data']}")
+            measurements = [records.get(name, {}).get("data") for name in columns]
+            add_table(
+                doc,
+                ["工况编号及条件", *(f"{name}实测" for name in columns)],
+                [[condition, *(value if filled(value) else "待确认" for value in measurements)]],
+            )
+        else:
+            add_table(
+                doc,
+                ["工况编号及条件", "次数/时长", "实测记录", "证据索引"],
+                [[condition, item.get("duration") or "待确认",
+                  format_object_section(item, "data", "待实测后填写。不以单点代替全程。"),
+                  item.get("evidence") or "待确认"]],
+            )
         add_heading_styled(doc, f"{chapter}.4 实测截图日志", 2)
         add_paragraph(doc, format_object_section(item, "evidence", "待实测后填写证据位置。"))
         add_heading_styled(doc, f"{chapter}.5 测试结果", 2)
-        add_paragraph(doc, format_object_section(item, "result", "待实测并对照预期后填写。本节不预写通过或失败。"))
+        observations = [result_observation(item.get("result"))]
+        for name, record in records.items():
+            if observation := result_observation(record.get("result")):
+                observations.append(f"{name}：{observation}")
+        add_table(
+            doc,
+            ["验证项", "预期结果/评定依据", "实测结果", "对照说明"],
+            [[item.get("name") or "待确认", item.get("expected") or "待确认",
+              "\n".join(filter(None, observations)) or "待确认", result_observation(item.get("comparison_note")) or "待确认"]],
+        )
         add_heading_styled(doc, f"{chapter}.6 结论", 2)
         add_paragraph(doc, resolved_conclusion(item, status))
 
@@ -462,15 +607,19 @@ def build_document(plan):
         ]
         or [["-", "无已确认测试项", "-", "未执行", "未执行，不写结论"]],
     )
-    add_heading_styled(doc, f"{conclusion_no}.2 对比结论", 2)
-    add_paragraph(doc, comparison_conclusion(plan))
-    add_heading_styled(doc, f"{conclusion_no}.3 后续建议", 2)
+    comparison_text = comparison_conclusion(plan) if comparison else None
+    if comparison_text:
+        add_heading_styled(doc, f"{conclusion_no}.2 对比结论", 2)
+        add_paragraph(doc, comparison_text)
+    add_heading_styled(doc, f"{conclusion_no}.{3 if comparison else 2} 后续建议", 2)
     if overall.get("suggestions"):
         add_paragraph(doc, overall.get("suggestions"))
     elif pending:
         add_paragraph(doc, "先确认待确认测试项，再补充对应测试方法。实测完成前不写结论。")
     else:
         add_paragraph(doc, "按已确认测试方法执行专项测试，实测完成前不写结论。")
+    if comparison_text == INCOMPARABLE_CONCLUSION:
+        add_paragraph(doc, "下一轮统一采集入口、取值阶段、真值量取和统计口径后，再开展对比。")
 
     appendix_no = conclusion_no + 1
     add_heading_styled(doc, f"{appendix_no}. 附录", 1)
