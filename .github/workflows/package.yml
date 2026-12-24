@@ -42,6 +42,25 @@ jobs:
         with:
           name: robot-test-package-${{ matrix.os }}
           path: dist/${{ github.event_name == 'workflow_dispatch' && 'release' || 'candidate' }}/*
+  compare-candidates:
+    if: github.event_name != 'workflow_dispatch'
+    needs: verify
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: robot-test-package-ubuntu-latest
+          path: linux
+      - uses: actions/download-artifact@v4
+        with:
+          name: robot-test-package-windows-latest
+          path: windows
+      - name: Compare candidate archives without publishing
+        run: |
+          (cd linux && sha256sum -c SHA256SUMS.txt)
+          (cd windows && sha256sum -c SHA256SUMS.txt)
+          cmp linux/SHA256SUMS.txt windows/SHA256SUMS.txt
+          cmp linux/*.zip windows/*.zip
   release:
     if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && github.actor == 'mengjunwu-elephant'
     needs: verify

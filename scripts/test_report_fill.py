@@ -109,6 +109,42 @@ class ReportFillTests(unittest.TestCase):
         plan.pop("better")
         self.assertEqual(check(plan), "待确认")
 
+    def test_scope_excludes_history_simulation_and_wrong_version(self):
+        import runpy
+        api = runpy.run_path(str(SCRIPT))
+        plan = comparison_plan()
+        plan["target_version"] = "v2"
+        item = plan["confirmed_items"][0]
+        a = dict(data="6 ms", version="v2", evidence_kind="hardware")
+        b = dict(data="4 ms", version="v2", evidence_kind="hardware")
+        for patch,reason in [({"period":"history"},"历史参考"), ({"evidence_kind":"simulation"},"仅仿真"),
+                             ({"version":"v1"},"版本不匹配"), ({"version":None},"版本不匹配")]:
+            item["object_data"] = {"B":{**b,**patch}, "A":a}
+            self.assertEqual(api["comparison_conclusion"](plan), "待确认")
+            self.assertIn(reason,api["display_measurement"](api["object_records"](api["scoped_items"](plan)[0])["B"]))
+            subject = dict(expected="≤ 7 ms",conclusion="通过",target_version="v2")
+            self.assertEqual(api["decision"]({**subject,**a})[1],"通过")
+            self.assertNotEqual(api["decision"]({**subject,**b,**patch})[1],"通过")
+        item["object_data"] = {"A":a, "B":b}
+        self.assertIn("A 优于 B",api["comparison_conclusion"](plan))
+        self.assertEqual(api["comparison_conclusion"]({**plan,"comparison_confirmed":False}),"待确认")
+        self.assertEqual(api["comparison_conclusion"]({**plan,"round":"待确认"}),"待确认")
+        item["object_data"] = [{"name":"A",**a},{"name":"B",**b},{"name":"B",**b}]
+        self.assertEqual(api["comparison_conclusion"](plan),"待确认")
+
+    def test_simulated_observation_stays_visible_in_saved_word(self):
+        plan = load_example()
+        item = dict(data={"value":0,"unit":"mm"}, expected="≤2 mm", conclusion="通过")
+        plan["confirmed_items"] = [dict(item,name="实测"),dict(item,name="模拟",evidence_kind="simulation")]
+        with tempfile.TemporaryDirectory() as tmp:
+            path=run_fill(plan,tmp)
+            text=document_text(path)
+            table=next(t for t in Document(path).tables if t.cell(0,0).text=="验证项")
+            self.assertEqual(table.cell(1,2).text,"0 mm")
+            self.assertIn("0 mm（仅仿真，不计入本轮）",text)
+            self.assertIn("通过 1 项，不通过 0 项",text)
+            self.assertIn("待确认 1 项",text)
+
     def test_mixed_totals_preserve_known_failure(self):
         plan = load_example()
         plan["confirmed_items"] = [dict(name="失败项", data="5 mm", expected="误差不超过 2 mm", conclusion="不通过"),

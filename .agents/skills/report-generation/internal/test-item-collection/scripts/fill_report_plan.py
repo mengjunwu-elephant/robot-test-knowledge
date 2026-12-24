@@ -249,10 +249,25 @@ def known(value):
             and not MISSING.search(str(value)))
 
 
+def exclusion(record):
+    """Keep out-of-scope observations visible without crediting them to this run."""
+    if record.get("period", "current") != "current":
+        return "历史参考" if record.get("period") == "history" else "轮次待确认"
+    kind = record.get("evidence_kind", "hardware")
+    if kind != "hardware":
+        return "仅仿真" if kind == "simulation" else "证据来源待确认"
+    target = record.get("target_version")
+    if target is not None and (not known(target) or record.get("version") != target):
+        return "版本不匹配或缺少实测版本"
+    if record.get("valid", True) is not True:
+        return "记录有效性待确认"
+    if record.get("status", "") not in ("", "已执行", "部分完成"):
+        return str(record.get("status") or "状态待确认")
+    return ""
+
+
 def current(record):
-    return (record.get("period", "current") == "current"
-            and record.get("status", "") in ("", "已执行", "部分完成")
-            and record.get("valid", True) is True)
+    return not exclusion(record)
 
 
 def raw_value(record):
@@ -316,12 +331,27 @@ def object_records(item):
                 continue
             name = entry.get("name") or entry.get("object")
             if name:
-                records[str(name)] = entry
+                key = str(name)
+                if key in records:
+                    # Do not silently choose the last round for the same object.
+                    entry = {"valid": False, "data": [records[key].get("data"), entry.get("data")]}
+                records[key] = entry
+    shared = {k:item[k] for k in ("target_version", "period", "evidence_kind") if k in item}
+    if shared:
+        records = {name: {**shared, **record} for name, record in records.items()}
     return records
 
 
+def item_scope(item):
+    # A common target is checked against each object's own observed version.
+    return {k:v for k,v in item.items() if k != "target_version"}
+
+
 def has_measured_data(item):
-    return current(item) and (measured(item) or any(measured(r) for r in object_records(item).values()))
+    records = object_records(item)
+    if records:
+        return current(item_scope(item)) and any(measured(r) for r in records.values())
+    return measured(item)
 
 
 def resolved_status(item):
@@ -330,6 +360,8 @@ def resolved_status(item):
         return explicit
     if has_measured_data(item):
         return "已执行"
+    if exclusion(item) or any(exclusion(r) for r in object_records(item).values()):
+        return "待确认"
     if explicit or (filled(item.get("data")) and item["data"] not in ("未执行", "暂无数据", "未采集")
                     and not isinstance(item["data"], (dict, list))):
         return "待确认"
@@ -347,6 +379,8 @@ def consistent_with_expected(item, record, verdict):
         return isinstance(expected, bool) and isinstance(actual, bool) and (expected == actual) == verdict
     limit = number_and_unit(expected, LIMIT, item.get("expected_unit"))
     value = reading(record)
+    if limit and not value:
+        return False
     if limit and value:
         threshold, unit, label, op = limit
         amount, actual_unit, actual_label, _ = value
@@ -428,7 +462,8 @@ def ranking_chain(ranking, names):
 
 def ranking_supported(plan, item, participants, relations):
     direction = item.get("better", plan.get("better"))
-    if not current(item) or direction not in ("higher", "lower"):
+    if (not has_measured_data(item) or direction not in ("higher", "lower")
+            or item.get("comparison_confirmed", plan.get("comparison_confirmed", True)) is not True):
         return False
     records = object_records(item)
     values = [records.get(name, {}) for name in participants]
@@ -437,6 +472,8 @@ def ranking_supported(plan, item, participants, relations):
     for key in ("round", "window", "method", "version_group", "condition", "metric"):
         shared = item.get(key, plan.get(key))
         fields = [record.get(key, shared) for record in values]
+        if any(f is not None and not known(f) for f in fields):
+            return False
         if any(f != fields[0] for f in fields) or (shared is not None and shared != fields[0]):
             return False
     samples = [reading(record) for record in values]
@@ -490,7 +527,7 @@ def comparison_conclusion(plan):
         return "待确认"
     ranking = (plan.get("overall") or {}).get("comparison")
     participants, relations = ranking_chain(ranking, names)
-    candidates = plan.get("confirmed_items") or []
+    candidates = scoped_items(plan)
     target = (plan.get("overall") or {}).get("comparison_item")
     if target:
         candidates = [item for item in candidates if item.get("name") == target]
@@ -505,15 +542,36 @@ def comparison_conclusion(plan):
     return ranking
 
 
+def scoped_items(plan):
+    defaults = {key: plan[key] for key in ("target_version", "period", "evidence_kind", "conclusion_confirmed") if key in plan}
+    return [{**defaults, **item} for item in plan.get("confirmed_items") or []]
+
+
+def display_measurement(record):
+    data = record.get("data")
+    reason = exclusion(record)
+    if isinstance(data, dict):
+        reason = reason or exclusion(data)
+        value = data.get("value", data.get("reading"))
+        if value is not None:
+            data = f"{value} {data.get('unit') or record.get('unit') or ''}".strip()
+    elif record.get("unit"):
+        number = number_and_unit(data)
+        if number and not number[1]:
+            data = f"{data} {record['unit']}"
+    text = str(data) if filled(data) else "待确认"
+    return f"{text}（{reason}，不计入本轮）" if reason else text
+
+
 def format_object_section(item, field, fallback):
     records = object_records(item)
     lines = []
     if filled(item.get(field)):
-        lines.append(str(item.get(field)))
+        lines.append(display_measurement(item) if field == "data" else str(item.get(field)))
     for name, record in records.items():
         value = record.get(field)
         if filled(value):
-            lines.append(f"{name}：{value}")
+            lines.append(f"{name}：{display_measurement(record) if field == 'data' else value}")
         elif field == "data":
             lines.append(f"{name}：待确认")
     if lines:
@@ -560,7 +618,7 @@ def build_document(plan):
 
     module = plan.get("module") or "模块"
     special = plan.get("special_name") or "专项测试"
-    items = plan.get("confirmed_items") or []
+    items = scoped_items(plan)
     comparison = is_comparison_report(plan)
     objects = parse_objects(plan) if comparison else []
     if comparison:
@@ -683,8 +741,8 @@ def build_document(plan):
         if comparison:
             columns = list(dict.fromkeys([*objects, *records])) or ["待确认对象"]
             if filled(item.get("data")):
-                add_paragraph(doc, f"汇总记录：{item['data']}")
-            measurements = [records.get(name, {}).get("data") for name in columns]
+                add_paragraph(doc, f"汇总记录：{display_measurement(item)}")
+            measurements = [display_measurement(records.get(name, {})) for name in columns]
             add_table(
                 doc,
                 ["工况编号及条件", *(f"{name}实测" for name in columns)],
@@ -701,9 +759,15 @@ def build_document(plan):
         add_heading_styled(doc, f"{chapter}.4 实测截图日志", 2)
         add_paragraph(doc, format_object_section(item, "evidence", "待实测后填写证据位置。"))
         add_heading_styled(doc, f"{chapter}.5 测试结果", 2)
-        observations = [result_observation(item.get("result"))]
+        observation = result_observation(item.get("result"))
+        if not observation and not records and measured(item):
+            observation = display_measurement(item)
+        observations = [observation]
         for name, record in records.items():
-            if observation := result_observation(record.get("result")):
+            observation = result_observation(record.get("result"))
+            if not observation and filled(record.get("data")):
+                observation = display_measurement(record)
+            if observation:
                 observations.append(f"{name}：{observation}")
         add_table(
             doc,
@@ -713,6 +777,16 @@ def build_document(plan):
         )
         add_heading_styled(doc, f"{chapter}.6 结论", 2)
         add_paragraph(doc, verdict)
+        if verdict == "待确认" and filled(item.get("conclusion")):
+            if item.get("conclusion_confirmed") is False:
+                reason = "拟写结论尚未确认"
+            elif status != "已执行":
+                reason = "缺少本轮有效执行依据"
+            elif not known(item.get("expected")) or item.get("expected_confirmed") is False:
+                reason = "缺少已确认的判据"
+            else:
+                reason = "请核对对象覆盖、实测值、单位与判据，拟写结论未获验证"
+            add_paragraph(doc, f"复核原因：{reason}。")
 
     conclusion_no = len(items) + 2
     add_heading_styled(doc, f"{conclusion_no}. 总体结论与建议", 1)

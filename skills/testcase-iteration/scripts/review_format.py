@@ -121,6 +121,8 @@ def review(path,sheet_names=None,mapping=None,profile_path=None,baseline='team',
         scope=body_scope(sheet,header)
         rows=scope['candidate_rows']
         coverage[name].update(scope,last_row=max(rows,default=header))
+        for row in scope['merge_only_rows']:
+            issue('MERGE_ONLY_ROW',name,addr(row,1),'仅有合并续行，需核对业务范围','warning')
         for ref in scope['formula_cells']:
             issue('FORMULA_NOT_EVALUATED',name,ref,'公式仅核对样式，缓存可能缺失或过期','warning')
         if not rows:issue('EMPTY_FORMAT_SCOPE',name,'A1','没有可核对的用例正文','warning');continue

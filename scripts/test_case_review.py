@@ -52,6 +52,15 @@ class CaseReviewTests(unittest.TestCase):
         s['merges'].append('B2:B3');s['cells']['B3']=''
         self.assertEqual(duplicates(),[])
 
+    def test_inherited_only_row_is_not_an_independent_item(self):
+        sheet=self.case()
+        sheet['merges'].append('B3:B4')
+        result=self.check(sheet)
+        self.assertEqual(result['candidate_rows'],[3,4])
+        self.assertEqual(result['case_items'],1)
+        self.assertEqual(result['unresolved_rows'],[4])
+        self.assertIn('MERGE_ONLY_ROW',self.codes(sheet))
+
     def test_stale_pass_is_rejected_in_design(self):
         s=self.case();s['cells'].update({'H3':'旧版正常','I3':'Pass'});self.assertIn('DESIGN_RESULT',self.codes(s))
     def test_unexecuted_has_no_actual(self):

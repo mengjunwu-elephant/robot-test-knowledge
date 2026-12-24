@@ -18,6 +18,8 @@ class ValidationTests(unittest.TestCase):
                 path.parent.mkdir(exist_ok=True)
                 path.write_bytes(b'')
             self.assertTrue(any(name in e for e in validate(self.root)['errors']))
+            for folder in ['skills','.agents/skills']:
+                (self.root/folder/'report-generation'/name).unlink()
         for folder in ['skills','.agents/skills']:
             (self.root/folder/'testcase-iteration/scripts/review_format.py').unlink()
         self.assertTrue(any('review_format.py' in e for e in validate(self.root)['errors']))

@@ -42,7 +42,7 @@ def examples(out):
   path=td/filename
   for idx,(name,s) in enumerate(w.read_workbook(path).items(),1):
    if name in w.SKIP:continue
-   row=3 if s['cells'].get('H2')=='实际结果' or '实际结果' in [v for k,v in s['cells'].items() if w.xy(k)[0]==2] else 2
+   row=3 if '实际结果' in [v for k,v in s['cells'].items() if w.xy(k)[0]==2] else 2
    content={'用例编号':'SIM-01','指令序号':'01','功能名称':'读取模式','测试接口':'read_mode','优先级':'P1',
             '测试目的':'检查模式回读','前置条件':'模拟器处于 idle','测试步骤':'1. 打开模拟器的配置页。\n2. 点击读取模式，核对返回值与日志。','预期结果':'显示 idle，日志记录本次读取',
             '所属模块':'配置','ROS 接口名称':'/mode','消息／服务／动作类型':'SimRead','接口名称':'读取模式','测试项':'循环读取','老化脚本逻辑':'每秒读取一次，共 10 次','预期结果／判定标准':'10 次均返回 idle'}
@@ -54,6 +54,11 @@ class ShippedTemplates(unittest.TestCase):
  def test_design_roundtrip(self):
   with tempfile.TemporaryDirectory() as folder:
    hashes={p:hashlib.sha256(p.read_bytes()).digest() for p in td.glob('*.xlsx')}
+   self.assertEqual(len(hashes),3)
+   for original in hashes:
+    sheets=w.read_workbook(original)
+    self.assertIn('V1.1',sheets['测试需求与环境']['cells']['A2'])
+    self.assertIn('沿用内容不填充',sheets['填写说明与示例']['cells']['C13'])
    probes=list(examples(Path(folder)))
    self.assertEqual(len(probes),11)
    for category,name,path in probes:

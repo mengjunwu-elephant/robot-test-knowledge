@@ -138,13 +138,16 @@ def body_scope(sheet,header):
     formulas=sorted((r for r in sheet.get('formulas',[]) if xy(r)[0]>header),key=xy)
     occupied={r for r,value in sheet['cells'].items() if value and xy(r)[0]>header}
     occupied.update(formulas)
-    rows={xy(r)[0] for r in occupied}
+    direct_rows={xy(r)[0] for r in occupied}
+    rows=direct_rows.copy()
     for merge in sheet['merges']:
         top,left,bottom,_=box(merge)
         if top<bottom and addr(top,left) in occupied:
             rows.update(range(top+1,bottom+1))
+    continuations=rows-direct_rows
     return {'candidate_rows':sorted(rows),'formula_cells':formulas,
-            'unresolved_rows':sorted({xy(r)[0] for r in formulas})}
+            'merge_only_rows':sorted(continuations),
+            'unresolved_rows':sorted(continuations|{xy(r)[0] for r in formulas})}
 
 def inspect_sheet(name,sheet,template,mode='design'):
     issues=[];count=0
@@ -183,7 +186,11 @@ def inspect_sheet(name,sheet,template,mode='design'):
     for ref in scope['formula_cells']:
         issue('FORMULA_NOT_EVALUATED',*xy(ref),'公式未重新计算，缓存可能缺失或过期','warning')
     seen={};active=[]
+    inherited=set(scope['merge_only_rows'])
     for row in candidates:
+        if row in inherited:
+            issue('MERGE_ONLY_ROW',row,1,'仅有合并续行，无法证明存在独立测试项','warning')
+            continue
         if not any(cell(sheet,row,col)[0] for col in design_cols):
             if any(cell(sheet,row,col)[0] for col in execution):issue('ORPHAN_RESULT',row,min(execution),'有执行记录但没有对应设计项')
             continue

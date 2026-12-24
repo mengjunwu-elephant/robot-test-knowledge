@@ -73,15 +73,19 @@ def fail_read(obj, mutate=False):
     if isinstance(obj, fixture.MemoryConfig):
         read = obj.get_mode
         def get_mode():
+            if mutate and len(obj.calls) == 2:
+                obj.mode = "eco"
             value = read()
-            return (None if not mutate else "eco") if len(obj.calls) == 3 else value
+            return None if not mutate and len(obj.calls) == 3 else value
         obj.get_mode = get_mode
     else:
         call = obj.call
         def service_call(service, request, timeout_s):
+            if mutate and len(obj.requests) == 2:
+                obj.mode = "eco"
             response = call(service, request, timeout_s)
-            if len(obj.requests) == 3:
-                return {"success": True, "data": "eco"} if mutate else {"success": False}
+            if not mutate and len(obj.requests) == 3:
+                return {"success": False}
             return response
         obj.call = service_call
 
