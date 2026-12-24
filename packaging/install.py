@@ -45,7 +45,7 @@ def check_existing(dest, payload, channel, catalog):
         previous = None
     if channel == "release" and previous == "candidate":
         reason = "legacy candidate occupies release path"
-        if differences - {"build-info.json"}:
+        if differences - {"build-info.json", "package-manifest.json"}:
             reason += " (content differs, check local edits against the original candidate)"
     elif previous not in ("candidate", "release"):
         reason = "unknown installed source or partial installation"
@@ -69,7 +69,12 @@ def install(package, user_root=None, apply=False):
     names = lock["files"]
     if "plugin.json" not in names:
         raise ValueError("missing plugin manifest hash")
-    payload = {}
+    # Preserve the complete verified payload. The lock is outside its own hash list.
+    package_files = {"plugin.json", "update.py", "install.py", "Update.cmd", "build-info.json",
+                     "Install.cmd", "INSTALL.md"}
+    if not package_files.issubset(names):
+        raise ValueError("missing required package files: " + str(sorted(package_files - names.keys())))
+    payload = {"package-manifest.json": package/"package-manifest.json"}
     for name, sha in names.items():
         rel = Path(name)
         if rel.is_absolute() or ".." in rel.parts or "\\" in name:
@@ -77,13 +82,12 @@ def install(package, user_root=None, apply=False):
         p = package/rel
         if p.is_symlink() or not p.is_file() or digest(p) != sha:
             raise ValueError("package checksum mismatch: " + name)
-        if name in ("plugin.json", "update.py", "install.py", "Update.cmd", "build-info.json") or name.startswith("skills/"):
-            payload[name] = p
+        if name not in package_files and not name.startswith("skills/"):
+            raise ValueError("unexpected package file: " + name)
+        payload[name] = p
     for skill in ("testcase-iteration", "pytest-generation", "report-generation"):
         if f"skills/{skill}/SKILL.md" not in payload:
             raise ValueError("missing skill " + skill)
-    if "build-info.json" not in payload:
-        raise ValueError("missing build identity")
     identity = json.loads(payload["build-info.json"].read_text(encoding="utf-8"))
     channel = identity.get("channel")
     if channel not in ("candidate", "release") or identity.get("version") != version:

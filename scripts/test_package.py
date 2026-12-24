@@ -79,6 +79,20 @@ class PackageTests(unittest.TestCase):
                 self.assertTrue(target.is_relative_to(self.package.resolve()),str(p)+': '+link)
                 self.assertTrue(target.exists(),str(p)+': '+link)
 
+    def test_client_cache_can_reconstruct_payload_fingerprint(self):
+        import hashlib
+        for package in (self.package, self.release_package()):
+            result=installer.install(package,self.home,True)
+            root=Path(result["plugin_path"])
+            lock=json.loads((root/"package-manifest.json").read_bytes())["files"]
+            files={path.relative_to(root).as_posix():hashlib.sha256(path.read_bytes()).hexdigest()
+                   for path in root.rglob("*") if path.is_file()}
+            self.assertEqual(set(files),set(lock)|{"package-manifest.json"})
+            self.assertEqual(files.pop("package-manifest.json"),installer.digest(package/"package-manifest.json"))
+            self.assertEqual(files,lock)
+            summary="".join(n+"\0"+h+"\n" for n,h in sorted(files.items()) if n!="build-info.json")
+            self.assertEqual(hashlib.sha256(summary.encode()).hexdigest(),result["build_info"]["payload_sha256"])
+
     def test_install_preview_then_apply_and_repeat(self):
         installer.install(self.package,self.home)
         self.assertFalse(self.home.exists())
