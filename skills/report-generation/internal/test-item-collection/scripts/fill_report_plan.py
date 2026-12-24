@@ -1,5 +1,8 @@
 """Fill a specialized-test report with confirmed items and test methods."""
 import argparse
+import operator
+from collections import Counter
+from decimal import Decimal
 import json
 import os
 import re
@@ -10,11 +13,6 @@ HEADER_FILL = "1F4E79"
 PLACEHOLDER_FILL = "FFF2CC"
 LABEL_FILL = "D6E3F0"
 PENDING_VALUES = {"", "待确认", "YYYY-MM-DD"}
-NO_MEASUREMENT = (
-    "未执行", "未实测", "未测试", "未采集", "未提供", "暂无数据", "暂无实测", "无数据",
-    "无实测", "无有效数据", "无记录", "没有实测", "尚无数据", "待填", "待补", "历史", "上轮",
-)
-UNKNOWN_EXPECTED = ("无验收", "无预期", "未设定", "未确认", "未提供", "未定义", "尚未", "暂无", "待定", "未知", "不适用")
 PASS_WORDS = "通过|合格|达标"
 FAIL_WORDS = "不通过|未通过|失败|不合格|不达标|未达标"
 VERDICT_WORDS = (
@@ -33,8 +31,6 @@ METHOD_NAMES = re.compile(
 )
 INCOMPARABLE_MARKERS = ("未统一", "无法直接比较", "不可比", "不能直接比较", "口径不同", "口径不一致")
 INCOMPARABLE_CONCLUSION = "取值方式未统一，本轮暂不对比。"
-LEGACY_UNIFIED_METHOD = "统一采集入口、取值阶段和统计口径"
-CURRENT_STATUSES = {"已执行", "部分完成"}
 TEMPLATE = Path(__file__).resolve().parents[3] / "assets/templates/专项测试报告模板_v1.0.docx"
 PREPARATION_FIELDS = (
     "产品型号、软硬件及工具版本",
@@ -222,13 +218,90 @@ def filled(value):
     return True
 
 
-def measured(value):
-    if isinstance(value, (dict, list)):
-        entries = value.values() if isinstance(value, dict) else value
-        return any(measured(entry) for entry in entries)
-    text = str(value).strip()
-    return (filled(value) and text.lower() not in {"n/a", "-", "—", "未测"}
-            and not text.startswith((*NO_MEASUREMENT, "未测：", "未测:")))
+# A value is evidence only in its own measurement field. Never walk arbitrary
+# metadata (unit, source name, limits, notes) looking for a nonempty value.
+MISSING = re.compile(
+    r"未执行|未实测|未测试|未测|未采集|未提供|未取得|未获取|未记录|待补|待填|待测|待实测|待确认|待定|"
+    r"历史|上轮|上次|上版|上一|旧版|前次|往次|参考值|无效|未知|暂无|没有|无(?:有效|实测)?(?:数据|读数|记录|结果|样本)|"
+    r"无实测|尚无|尚未|阻塞|不适用|无验收|无预期|未设定|未确认|未定义|未明确|未批准|未确定|缺失|缺少|"
+    r"(?i:\b(?:n/?a|null|none|tbd|pending|unknown|historical|not executed)\b)"
+)
+NUMBER = r"[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?"
+UNIT = r"(?:ms|[μµu]s|s|mm|cm|m|km|kg|g|m/s|mm/s|Hz|kHz|℃|°C|°|%|次|个|秒|毫秒|分钟|帧|条|件|V|A|N|dB)"
+READING = re.compile(
+    rf"(?P<label>有效次数|记录数|次数|异常次数|错误次数|误差|延迟|响应时间|耗时|实测值?|读数|峰值|结果)?"
+    rf"\s*(?:为|[:=：])?\s*(?P<number>{NUMBER})\s*(?P<unit>{UNIT})?"
+)
+OPERATORS = {
+    "不超过": "<=", "至多": "<=", "小于等于": "<=", "不大于": "<=", "≤": "<=", "<=": "<=",
+    "不少于": ">=", "至少": ">=", "大于等于": ">=", "不小于": ">=", "≥": ">=", ">=": ">=",
+    "小于": "<", "<": "<", "大于": ">", ">": ">", "为": "==", "等于": "==", "=": "==", "==": "==",
+}
+LIMIT = re.compile(
+    rf"(?P<label>有效次数|记录数|次数|异常次数|错误次数|误差|延迟|响应时间|耗时|实测值?|读数|峰值|结果)?"
+    rf"\s*(?P<op>{'|'.join(map(re.escape, OPERATORS))})?\s*(?P<number>{NUMBER})\s*(?P<unit>{UNIT})?"
+)
+COMPARATORS = {"<": operator.lt, "<=": operator.le, ">": operator.gt, ">=": operator.ge, "==": operator.eq}
+
+
+def known(value):
+    return (filled(value) and str(value).strip() not in {"/", "-", "—", "无"}
+            and not MISSING.search(str(value)))
+
+
+def current(record):
+    return (record.get("period", "current") == "current"
+            and record.get("status", "") in ("", "已执行", "部分完成")
+            and record.get("valid", True) is True)
+
+
+def raw_value(record):
+    data = record.get("data")
+    if not isinstance(data, dict):
+        return data
+    if not current(data):
+        return None
+    for field in ("value", "reading", "读数", "实测值", "记录"):
+        if field in data:
+            return data[field]
+    return None
+
+
+def number_and_unit(value, pattern=READING, unit=None):
+    if isinstance(value, bool):
+        return None
+    match = pattern.fullmatch(str(value).strip().rstrip("。"))
+    if not match or (unit and match["unit"] and unit != match["unit"]):
+        return None
+    label = match["label"] or ""
+    implied = "次" if label.endswith(("次数", "记录数")) else ""
+    return Decimal(match["number"]), match["unit"] or unit or implied, label, match.groupdict().get("op")
+
+
+def reading(record):
+    data = record.get("data")
+    unit = data.get("unit") if isinstance(data, dict) else None
+    if unit and record.get("unit") and unit != record["unit"]:
+        return None
+    return number_and_unit(raw_value(record), unit=unit or record.get("unit"))
+
+
+def measured(record):
+    if not current(record):
+        return False
+    value = raw_value(record)
+    if isinstance(value, bool):
+        return True
+    if isinstance(value, list):
+        return any(number_and_unit(v) or isinstance(v, bool) for v in value)
+    if not known(value):
+        return False
+    if reading(record):
+        return True
+    # Narrative observations require a human-confirmed, current source.
+    return (isinstance(value, str) and record.get("observation_confirmed") is True
+            and record.get("period") == "current" and known(record.get("evidence"))
+            and not re.search(r"\.(?:csv|log|png|xlsx|txt|jpg)$", value, re.I))
 
 
 def object_records(item):
@@ -248,69 +321,84 @@ def object_records(item):
 
 
 def has_measured_data(item):
-    if measured(item.get("data")):
-        return True
-    return any(measured(record.get("data")) for record in object_records(item).values())
-
-
-def has_confirmed_expected(item):
-    expected = item.get("expected")
-    text = str(expected).strip()
-    return filled(expected) and text.lower() not in {"n/a", "-", "—"} and not text.startswith(UNKNOWN_EXPECTED)
+    return current(item) and (measured(item) or any(measured(r) for r in object_records(item).values()))
 
 
 def resolved_status(item):
-    explicit = (item.get("status") or "").strip()
+    explicit = item.get("status", "")
     if explicit in {"阻塞", "部分完成", "待确认", "未执行"}:
         return explicit
     if has_measured_data(item):
-        return "已执行" if explicit in {"", "已执行"} else explicit
-    if explicit == "已执行":
-        return "未执行"
-    return explicit or "未执行"
-
-
-def can_write_verdict(item, status):
-    return status in CURRENT_STATUSES and has_measured_data(item) and has_confirmed_expected(item)
-
-
-def resolved_conclusion(item, status):
-    conclusion = (item.get("conclusion") or "").strip()
-    if can_write_verdict(item, status):
-        return conclusion or "待确认"
-    if conclusion:
+        return "已执行"
+    if explicit or (filled(item.get("data")) and item["data"] not in ("未执行", "暂无数据", "未采集")
+                    and not isinstance(item["data"], (dict, list))):
         return "待确认"
-    if status in {"未执行", "待确认", "阻塞"}:
-        return f"{status}，不写结论"
-    return "待确认"
+    return "未执行"
 
 
-def report_has_data(items):
-    return any(resolved_status(item) != "未执行" and has_measured_data(item) for item in items)
+def consistent_with_expected(item, record, verdict):
+    expected = item.get("expected")
+    if not known(expected) or item.get("expected_confirmed", True) is not True:
+        return False
+    if not measured(record):
+        return False
+    actual = raw_value(record)
+    if isinstance(expected, bool) or isinstance(actual, bool):
+        return isinstance(expected, bool) and isinstance(actual, bool) and (expected == actual) == verdict
+    limit = number_and_unit(expected, LIMIT, item.get("expected_unit"))
+    value = reading(record)
+    if limit and value:
+        threshold, unit, label, op = limit
+        amount, actual_unit, actual_label, _ = value
+        if unit == "次" and not actual_unit and isinstance(actual, (float, int)):
+            actual_unit = "次"
+        if unit != actual_unit:
+            return False
+        if label and actual_label and label != actual_label and {label, actual_label} != {"记录数", "有效次数"}:
+            return False
+        return COMPARATORS[OPERATORS.get(op, "==")](amount, threshold) == verdict
+    # Complex/qualitative comparisons cannot be inferred by matching keywords.
+    return (item.get("expected_confirmed") is True and item.get("comparison_confirmed") is True
+            and known(item.get("comparison_note")) and known(record.get("evidence")))
 
 
-def item_verdict(item):
-    if resolved_status(item) != "已执行":
-        return None
-    conclusion = resolved_conclusion(item, "已执行").rstrip("。.!！")
-    match = re.fullmatch(rf"({FAIL_WORDS}|{PASS_WORDS})(?:[：:].+|[（(].+[）)])?", conclusion)
-    if match:
-        return "通过" if re.fullmatch(PASS_WORDS, match[1]) else "不通过"
-
-
-def resolved_overall_summary(plan, items):
-    summary = ((plan.get("overall") or {}).get("summary") or "").strip()
-    if not summary:
-        return "未完成结果确认前，汇总表只登记范围和执行状态，不写通过或不通过。"
-    has_verdict, observation = split_verdict_observations(summary)
-    if not has_verdict:
-        return summary
-    verdicts = [item_verdict(item) for item in items]
-    if not verdicts or None in verdicts or plan.get("pending_items"):
-        resolved = "待确认"
+def decision(item):
+    status = resolved_status(item)
+    supplied = str(item.get("conclusion") or "").strip().rstrip("。.!！")
+    if status != "已执行" or item.get("conclusion_confirmed", True) is not True:
+        return status, "待确认" if supplied or status == "部分完成" else f"{status}，不写结论"
+    match = re.fullmatch(rf"({FAIL_WORDS}|{PASS_WORDS})(?:[（(][^()（）]+[）)])?", supplied)
+    if not match:
+        return status, "待确认"
+    passed = bool(re.fullmatch(PASS_WORDS, match[1]))
+    records = object_records(item)
+    if records:
+        if item.get("_objects") and set(records) != set(item["_objects"]):
+            return status, "待确认"
+        values = list(records.values())
+        if any(r.get("status") == "部分完成" for r in values):
+            return status, "待确认"
     else:
-        resolved = f"通过 {verdicts.count('通过')} 项，不通过 {verdicts.count('不通过')} 项。"
-    return f"{resolved}\n{observation}" if observation else resolved
+        values = [item]
+    if not all(consistent_with_expected(item, record, passed) for record in values):
+        return status, "待确认"
+    return status, "通过" if passed else "不通过"
+
+
+def resolved_overall_summary(plan, decisions):
+    counts = Counter(verdict if verdict in ("通过", "不通过") else
+                     "待确认" if status == "已执行" else status for status, verdict in decisions)
+    lines = []
+    if counts["通过"] + counts["不通过"]:
+        lines.append(f"通过 {counts['通过']} 项，不通过 {counts['不通过']} 项。")
+    else:
+        lines.append("待确认")
+    # Only carry over specific measurements, never unclassified free-form verdicts.
+    text = (plan.get("overall") or {}).get("summary")
+    for clause in re.split(r"[。；，,;\n]+", split_verdict_observations(text)[1]):
+        if re.fullmatch(rf"(?:平均|最小|最大|累计|通过串口读取)?(?:耗时|有效次数|响应时间|延迟|误差|帧数)?\s*{NUMBER}\s*{UNIT}?", clause.strip()):
+            lines.append(clause.strip() + "。")
+    return lines[0] + ("\n" + "".join(lines[1:]) if lines[1:] else ""), counts
 
 
 def is_comparison_report(plan):
@@ -323,31 +411,47 @@ def parse_objects(plan):
     return list(dict.fromkeys(str(part).strip() for part in parts if str(part).strip()))
 
 
-def comparison_object_coverage(items, names):
-    for item in items:
-        if resolved_status(item) in CURRENT_STATUSES:
-            records = object_records(item)
-            yield {name for name in names if measured(records.get(name, {}).get("data"))}
-
-
-def ranking_scope(ranking, names):
+def ranking_chain(ranking, names):
     if len(names) < 2 or not isinstance(ranking, str):
-        return set()
+        return [], []
     alternatives = "|".join(re.escape(name) for name in sorted(names, key=len, reverse=True))
     chain = ranking.strip().rstrip("。.!！")
-    first = re.match(rf"({alternatives})(?=\s*(?:{RANK_RELATION}))", chain)
-    if not first:
-        return set()
-    following = re.compile(rf"\s*(?:{RANK_RELATION})\s*({alternatives})")
-    participants = {first[1]}
-    offset = first.end()
-    while offset < len(chain):
-        relation = following.match(chain, offset)
-        if not relation or relation[1] in participants:
-            return set()
-        participants.add(relation[1])
-        offset = relation.end()
-    return participants
+    pattern = rf"(?:{alternatives})(?:\s*(?:{RANK_RELATION})\s*(?:{alternatives}))+"
+    if not re.fullmatch(pattern, chain):
+        return [], []
+    tokens = re.split(rf"\s*({RANK_RELATION})\s*", chain)
+    participants, relations = tokens[::2], tokens[1::2]
+    if len(set(participants)) != len(participants) or any(p not in names for p in participants):
+        return [], []
+    return participants, relations
+
+
+def ranking_supported(plan, item, participants, relations):
+    direction = item.get("better", plan.get("better"))
+    if not current(item) or direction not in ("higher", "lower"):
+        return False
+    records = object_records(item)
+    values = [records.get(name, {}) for name in participants]
+    if not all(measured(record) and record.get("status") != "部分完成" for record in values):
+        return False
+    for key in ("round", "window", "method", "version_group", "condition", "metric"):
+        shared = item.get(key, plan.get(key))
+        fields = [record.get(key, shared) for record in values]
+        if any(f != fields[0] for f in fields) or (shared is not None and shared != fields[0]):
+            return False
+    samples = [reading(record) for record in values]
+    if not all(samples) or len({(sample[1], sample[2]) for sample in samples}) != 1:
+        return False
+    order = {"优于": 1, "劣于": -1, "等于": 0, "相当于": 0,
+             ">": 1, "＞": 1, "<": -1, "＜": -1, "=": 0, "＝": 0}
+    signs = [order[relation] for relation in relations]
+    if 1 in signs and -1 in signs:
+        return False
+    for a, b, sign in zip(samples, samples[1:], signs):
+        observed = (a[0] > b[0]) - (a[0] < b[0])
+        if observed * (1 if direction == "higher" else -1) != sign:
+            return False
+    return True
 
 
 def comparison_methods_disagree(description, names):
@@ -368,7 +472,7 @@ def comparison_methods_disagree(description, names):
 def comparison_condition(plan):
     env = ((plan.get("overview") or {}).get("environment") or {})
     value = (env.get("对比条件") or "").strip()
-    if filled(value) and value != "不适用":
+    if known(value):
         return value
     return "待确认" if is_comparison_report(plan) else "不适用"
 
@@ -380,14 +484,17 @@ def comparison_conclusion(plan):
     if (unified is False or any(marker in value_method for marker in INCOMPARABLE_MARKERS)
             or comparison_methods_disagree(value_method, names)):
         return INCOMPARABLE_CONCLUSION
-    if not filled(value_method) or comparison_condition(plan) == "待确认":
+    if not known(value_method) or comparison_condition(plan) == "待确认":
         return "待确认"
-    if unified is not True and not (unified is None and value_method == LEGACY_UNIFIED_METHOD):
+    if unified is not True:
         return "待确认"
     ranking = (plan.get("overall") or {}).get("comparison")
-    participants = ranking_scope(ranking, names)
-    coverage = comparison_object_coverage(plan.get("confirmed_items") or [], names)
-    if not participants or not any(participants <= group for group in coverage):
+    participants, relations = ranking_chain(ranking, names)
+    candidates = plan.get("confirmed_items") or []
+    target = (plan.get("overall") or {}).get("comparison_item")
+    if target:
+        candidates = [item for item in candidates if item.get("name") == target]
+    if not participants or len(candidates) != 1 or not ranking_supported(plan, candidates[0], participants, relations):
         return "待确认"
     ranked = [name for name in names if name in participants]
     missing = [name for name in names if name not in participants]
@@ -427,6 +534,9 @@ def split_verdict_observations(value):
         if verdict:
             has_verdict = True
             clause = (verdict[1] or verdict[2] or "").strip()
+        if re.search(r"优于|劣于|不通过|未通过|通过(?!串口)|达标|合格|验收通过|失败(?!次数)|符合预期", clause):
+            has_verdict = True
+            continue
         if clause:
             separator = parts[i + 1] if i + 1 < len(parts) else ""
             observations.append(clause + separator)
@@ -438,7 +548,7 @@ def result_observation(value):
 
 
 def cover_note(items):
-    if report_has_data(items):
+    if any(has_measured_data(item) for item in items):
         return "本报告已写入确认后的测试项、测试方法及已有实测结果。缺项保持待确认或未执行。"
     return "本报告已写入确认后的测试项、概述和测试方法。实测数据、截图日志、测试结果和结论待实测后填写。"
 
@@ -453,6 +563,10 @@ def build_document(plan):
     items = plan.get("confirmed_items") or []
     comparison = is_comparison_report(plan)
     objects = parse_objects(plan) if comparison else []
+    if comparison:
+        items = [dict(item, _objects=objects) for item in items]
+    decisions = [decision(item) for item in items]
+    summary, counts = resolved_overall_summary(plan, decisions)
     registered_objects = plan.get("objects") or module
     if isinstance(registered_objects, list):
         registered_objects = "、".join(str(name) for name in registered_objects)
@@ -543,7 +657,7 @@ def build_document(plan):
 
     for index, item in enumerate(items, start=1):
         chapter = index + 1
-        status = resolved_status(item)
+        status, verdict = decisions[index - 1]
         add_heading_styled(doc, f"{chapter}. 测试项{index}：{item.get('name') or '未命名测试项'}", 1)
         add_heading_styled(doc, f"{chapter}.1 测试目的", 2)
         add_paragraph(doc, item.get("purpose") or placeholder("测试目的待确认"))
@@ -594,17 +708,29 @@ def build_document(plan):
         add_table(
             doc,
             ["验证项", "预期结果/评定依据", "实测结果", "对照说明"],
-            [[item.get("name") or "待确认", item.get("expected") or "待确认",
+            [[item.get("name") or "待确认", item["expected"] if filled(item.get("expected")) else "待确认",
               "\n".join(filter(None, observations)) or "待确认", result_observation(item.get("comparison_note")) or "待确认"]],
         )
         add_heading_styled(doc, f"{chapter}.6 结论", 2)
-        add_paragraph(doc, resolved_conclusion(item, status))
+        add_paragraph(doc, verdict)
 
     conclusion_no = len(items) + 2
     add_heading_styled(doc, f"{conclusion_no}. 总体结论与建议", 1)
     add_heading_styled(doc, f"{conclusion_no}.1 测试结论汇总", 2)
     overall = plan.get("overall") or {}
-    add_paragraph(doc, resolved_overall_summary(plan, items))
+    add_paragraph(doc, summary)
+    details = [f"已确认范围 {len(items)} 项"]
+    details += [f"{name} {counts[name]} 项" for name in ("未执行", "阻塞", "部分完成", "待确认") if counts[name]]
+    if pending:
+        details.append(f"范围外待确认 {len(pending)} 项")
+    if len(details) > 1:
+        add_paragraph(doc, "草稿 · " + "，".join(details) + "。")
+    else:
+        add_paragraph(doc, details[0] + "。")
+    unresolved = [item.get("name") or str(i) for i, (item, (_, v)) in enumerate(zip(items, decisions), 1)
+                  if v == "待确认"]
+    if unresolved:
+        add_paragraph(doc, "待复核项目（核对本轮实测、判据与拟写结论）：" + "、".join(unresolved))
     add_table(
         doc,
         ["序号", "测试项", "优先级", "执行状态", "测试结论"],
@@ -613,8 +739,7 @@ def build_document(plan):
                 str(i),
                 item.get("name") or "",
                 item.get("priority") or "待确认",
-                resolved_status(item),
-                resolved_conclusion(item, resolved_status(item)),
+                *decisions[i - 1],
             ]
             for i, item in enumerate(items, start=1)
         ]
@@ -625,8 +750,8 @@ def build_document(plan):
         add_heading_styled(doc, f"{conclusion_no}.2 对比结论", 2)
         add_paragraph(doc, comparison_text)
     add_heading_styled(doc, f"{conclusion_no}.{3 if comparison else 2} 后续建议", 2)
-    if overall.get("suggestions"):
-        add_paragraph(doc, overall.get("suggestions"))
+    if suggestions := result_observation(overall.get("suggestions")):
+        add_paragraph(doc, suggestions)
     elif pending:
         add_paragraph(doc, "先确认待确认测试项，再补充对应测试方法。实测完成前不写结论。")
     else:
@@ -671,6 +796,12 @@ def save_exclusive(doc, path):
         os.close(fd)
         try:
             doc.save(candidate)
+            saved = docx()["Document"](candidate)
+            def extracted(document):
+                return ([p.text for p in document.paragraphs],
+                        [[c.text for row in t.rows for c in row.cells] for t in document.tables])
+            if extracted(doc) != extracted(saved):
+                raise ValueError("报告回读不一致，停止交付，请复核输入与模板")
         except Exception:
             candidate.unlink(missing_ok=True)
             raise

@@ -19,3 +19,11 @@
 ## 总体结论与建议
 
 汇总各测试项状态和已确认结论。未执行或待确认项单独列出。对比专项在取值方式未统一时，总体对比结论写“取值方式未统一，本轮暂不对比”。后续建议列出待补数据、待确认预期和下一轮验证重点。
+
+## 计划字段
+
+在单项或 object_data 的对象记录下填 period（current、history 或 unknown）、status、data、evidence。保留来源和轮次 round。data 允许数值、布尔值、带单位的单个读数或含 value 和 unit 的对象。只有单位、文件名或占位不能判定。定性观察需明确本轮、observation_confirmed 为 true 及可追溯的 evidence。旧计划只对可明确辨认的单值按旧约定处理，含混信息列待确认。
+
+expected 为已确认预期，支持单阈值与明确的比较符、单位。用 expected_confirmed 和 conclusion_confirmed 标识确认，false 时不写判定。复杂或定性对照需同时写明 comparison_note、证据、expected_confirmed 和 comparison_confirmed 为 true。把结果与结论先交使用者确认。overall.summary 仅用于提取可核实的观察，判定取自各分项。
+
+比较时 value_method_unified 必须为 true，明确 better 为 higher 或 lower。用“优于、劣于、等于”按方向提供排序。多项报告用 overall.comparison_item 指定唯一测试项。逐对象核对 round、window、method、condition、metric，差异不能缺省成可比。

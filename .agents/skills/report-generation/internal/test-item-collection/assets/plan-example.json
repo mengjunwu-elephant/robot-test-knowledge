@@ -31,9 +31,15 @@
       "priority": "P1",
       "preconditions": "模块已按说明就绪。",
       "window": "单次操作完成后的记录窗口。",
-      "steps": ["按确认条件执行一次操作。", "记录输出和异常。"],
+      "steps": [
+        "按确认条件执行一次操作。",
+        "记录输出和异常。"
+      ],
       "expected": "待确认",
-      "record": "有效次数、异常次数、证据索引"
+      "record": "有效次数、异常次数、证据索引",
+      "period": "current",
+      "data": null,
+      "evidence": "待确认"
     }
   ],
   "pending_items": [

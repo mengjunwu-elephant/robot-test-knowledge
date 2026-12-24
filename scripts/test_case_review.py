@@ -68,6 +68,36 @@ class CaseReviewTests(unittest.TestCase):
         s['cells']['C4']='验证恢复';s['merges'].extend(['A3:A4','B3:B4']);s['cells']['A4']='';s['cells']['B4']=''
         self.assertNotIn('DUPLICATE_ID',self.codes(s));self.assertEqual(self.check(s)['case_items'],2)
         s['merges'].append('H3:H4');self.assertIn('MERGED_JUDGEMENT',self.codes(s))
+    def test_executed_fields_cannot_share_anchors(self):
+        for merge in ('H3:I3','F3:G3','H3:M3'):
+            with self.subTest(merge=merge):
+                s=self.case()
+                s['merges'].append(merge)
+                s['cells'].update(H3='Pass',I3='')
+                if merge=='F3:G3':
+                    s['cells']['G3']=''
+                issues=self.check(s,'executed')['issues']
+                self.assertTrue(any(i['code']=='MERGED_JUDGEMENT' and merge in i['message'] for i in issues))
+        for status,actual,evidence,expected in [
+                ('Pass','待确认','','PASS_WITHOUT_ACTUAL'),('Pass','Pass','','PASS_WITHOUT_ACTUAL'),
+                ('Fail','错误','待补充','EVIDENCE'),('Blocked','原因','/','EVIDENCE')]:
+            s=self.case()
+            s['cells'].update(H3=actual,I3=status,K3=evidence)
+            self.assertIn(expected,self.codes(s,'executed'))
+
+    def test_approved_shared_step_is_narrow(self):
+        s={'cells':{'A1':'用例编号','B1':'测试步骤','C1':'预期结果','A2':'1','A3':'2',
+                    'B2':'启动','C2':'提示','C3':'写日志'},'merges':['B2:B3'],'formulas':[]}
+        layout={'header_rows':1,'fields':{'A':'用例编号','B':'测试步骤','C':'预期结果'},
+                'required_roles':['用例编号','测试步骤','预期结果'],'header_merges':[],
+                'shared_steps':{'B2:B3':'已批准共用一次启动'}}
+        result=reviewer.inspect_sheet('迁移',s,reviewer.approved_template(s,layout))
+        self.assertEqual(result['case_items'],2)
+        self.assertEqual(result['issues'],[])
+        layout['shared_steps']={'A2:A3':'不能合并'}
+        with self.assertRaises(ValueError):
+            reviewer.approved_template(s,layout)
+
     def test_unknown_contract_not_ready(self):
         s=self.case();s['cells']['G3']='待确认返回值';self.assertIn('UNCONFIRMED',self.codes(s))
     def test_skip_examples_and_unsupported_sheet(self):
