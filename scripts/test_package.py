@@ -58,6 +58,13 @@ class PackageTests(unittest.TestCase):
                 if name=='missing':shutil.copyfile(ROOT/'skills/testcase-iteration/scripts/review_format.py',path/'scripts/review_format.py')
                 elif name!='corrupt':(path/name).unlink()
 
+    def test_checksum_file_is_byte_stable_on_windows_and_linux(self):
+        import hashlib
+        for channel in ("release", "candidate"):
+            archive=build(self.root/channel,channel=channel)
+            entry=hashlib.sha256(archive.read_bytes()).hexdigest()+"  "+archive.name+"\n"
+            self.assertEqual((archive.parent/"SHA256SUMS.txt").read_bytes(),entry.encode("utf-8"))
+
     def test_archive_and_reproducibility(self):
         first=build(self.root/"one").read_bytes();second=build(self.root/"two").read_bytes()
         self.assertEqual(first,second)

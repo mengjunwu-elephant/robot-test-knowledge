@@ -58,7 +58,7 @@ def build(output, channel="candidate"):
     else:
         with archive.open('xb') as f:f.write(payload)
     digest = hashlib.sha256(payload).hexdigest()
-    (output/"SHA256SUMS.txt").write_text(digest+"  "+archive.name+"\n", encoding="utf-8")
+    (output/"SHA256SUMS.txt").write_text(digest+"  "+archive.name+"\n", encoding="utf-8", newline="\n")
     return archive
 if __name__ == "__main__":
     parser=argparse.ArgumentParser();parser.add_argument("--channel",choices=["candidate","release"],default="candidate");parser.add_argument("--output",type=Path);args=parser.parse_args()
