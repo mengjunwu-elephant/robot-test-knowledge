@@ -37,3 +37,5 @@ Marsdog 眼部已确认的进入状态调用：
 - 校准中、校准时、校准过程、校准过程中、校准进行：`set_eye_calibration(EyeChannel.ALL, EyeCalibrationMode.POSITION)`
 - 回零过程中、回零中、回零时：`set_eye_calibration(EyeChannel.ALL, EyeCalibrationMode.HOME)`
 - 运动中、运行中、运行过程中：使用该条官方前置写明的运动接口和参数。原文没有参数时标待确认。
+
+等待有明确上限，第二次确认取消、状态已结束或未建立都跳过目标动作。可能已修改的对象逐一恢复并回读。

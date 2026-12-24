@@ -1,39 +1,39 @@
 import argparse, hashlib, json, re, subprocess
 from pathlib import Path, PurePosixPath
-KNOWN=('testcase-iteration','pytest-generation','report-generation')
-REQUIRED=('testcase-iteration','pytest-generation')
+from skill_files import MANIFEST, check_revision
 def git(repo,*args):
  return subprocess.check_output(['git','-C',str(repo),*args],stderr=subprocess.PIPE)
-def skill_names_in_payload(payload):
- return sorted({name.split('/',1)[0] for name in payload})
-def present_skills(payload):
- names=[]
- for name in skill_names_in_payload(payload):
-  if name in KNOWN and name+'/SKILL.md' not in payload:
-   raise ValueError('incomplete skill '+name)
- for name in KNOWN:
-  if name+'/SKILL.md' in payload: names.append(name)
- for name in REQUIRED:
-  if name not in names: raise ValueError('missing skill '+name)
- payload_skills=set(skill_names_in_payload(payload))
- if payload_skills-set(names):
-  raise ValueError('skill files without matching skill list')
- return names
+def read_revision(repo, revision):
+ listing=git(repo,'ls-tree','-r','-z',revision,'--','skills',MANIFEST).decode('utf-8')
+ objects=[]
+ for line in listing.split('\0'):
+  if not line:continue
+  meta,name=line.split('\t',1)
+  mode,kind,oid=meta.split()
+  if mode!='100644' or kind!='blob':raise ValueError('unsafe package entry '+name)
+  objects.append((name,oid))
+ request=''.join(oid+'\n' for _,oid in objects).encode()
+ raw=subprocess.check_output(['git','-C',str(repo),'cat-file','--batch'],input=request)
+ offset=0
+ payload={}
+ manifest=None
+ for name,oid in objects:
+  end=raw.index(b'\n',offset)
+  actual,kind,size=raw[offset:end].decode().split()
+  if actual!=oid or kind!='blob':raise ValueError('invalid object '+name)
+  offset=end+1
+  data=raw[offset:offset+int(size)]
+  offset+=int(size)+1
+  if name==MANIFEST:manifest=data
+  else:payload[PurePosixPath(name).relative_to('skills').as_posix()]=data
+ return payload,check_revision(payload,manifest)
+
 def sync(repo,revision,target,apply=False):
  if not re.fullmatch(r'[0-9a-f]{40}',revision):raise ValueError('revision must be full 40-character lowercase commit')
  if git(repo,'rev-parse',revision+'^{commit}').decode().strip()!=revision:raise ValueError('not an exact commit')
  target=Path(target).resolve();dest=target/'.agents/skills';lock=target/'knowledge.lock.json'
  if lock.exists():raise FileExistsError('existing knowledge.lock.json; review upgrade in a separate branch')
- payload={}
- listing=git(repo,'ls-tree','-r','-z',revision,'--','skills').decode('utf-8').rstrip('\0').split('\0')
- for line in listing:
-  meta,name=line.split('\t',1);mode,kind,oid=meta.split()
-  relative=PurePosixPath(name).relative_to('skills')
-  if not relative.parts or relative.parts[0] not in KNOWN:continue
-  if mode!='100644' or kind!='blob' or '..' in relative.parts:raise ValueError('unsafe package entry '+name)
-  payload[relative.as_posix()]=git(repo,'cat-file','blob',oid)
- names=present_skills(payload)
- payload={key:value for key,value in payload.items() if key.split('/',1)[0] in names}
+ payload,names=read_revision(repo,revision)
  for name in names:
   if (dest/name).exists():raise FileExistsError('refusing overwrite '+name)
  info={'schema_version':1,'revision':revision,'files':{n:hashlib.sha256(b).hexdigest() for n,b in payload.items()}}

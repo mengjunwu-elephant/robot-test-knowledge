@@ -11,7 +11,7 @@
     "returns": {
       "accepted": true
     },
-    "invalid": "ValueError，状态不改变"
+    "invalid": "ValueError(\"unsupported mode\")，状态不改变"
   },
   "fixture": "memory_device，function scope，不创建外部连接",
   "missing_contract": "set_timeout 的单位和范围缺失，保留待确认，不生成此接口测试",
@@ -37,5 +37,16 @@
       "error": "MODE_INVALID"
     },
     "topic": "未提供采样窗和阈值，不生成频率合格断言"
+  },
+  "recovery": "读成功且值为 idle 或 eco 才能设置。写入后不能证明状态未变时恢复原值并重新读取。",
+  "progress_probe": {
+    "kind": "仅故障演练，两个内存配置，均先读再设 eco，按相反顺序恢复并回读",
+    "max_polls": 3,
+    "states": [
+      "waiting",
+      "running",
+      "ended"
+    ],
+    "action": "running 后第二次确认并重新读取 running 才允许记录目标操作。"
   }
 }

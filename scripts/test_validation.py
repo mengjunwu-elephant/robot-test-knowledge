@@ -11,6 +11,17 @@ class ValidationTests(unittest.TestCase):
         shutil.copytree(ROOT,self.root,ignore=shutil.ignore_patterns('.git','dist','__pycache__'))
         # Mirrors are expected to match before each mutation.
         shutil.copytree(self.root/'skills',self.root/'.agents/skills',dirs_exist_ok=True)
+    def test_shared_extra_files_and_missing_script(self):
+        for name in ('extra.docx','extra.xlsx','run.log','note.tmp','__pycache__/extra.docx'):
+            for folder in ['skills','.agents/skills']:
+                path=self.root/folder/'report-generation'/name
+                path.parent.mkdir(exist_ok=True)
+                path.write_bytes(b'')
+            self.assertTrue(any(name in e for e in validate(self.root)['errors']))
+        for folder in ['skills','.agents/skills']:
+            (self.root/folder/'testcase-iteration/scripts/review_format.py').unlink()
+        self.assertTrue(any('review_format.py' in e for e in validate(self.root)['errors']))
+
     def test_extra_mirror_skill_is_rejected(self):
         p=self.root/'.agents/skills/retired-skill/SKILL.md';p.parent.mkdir();p.write_text('retired',encoding='utf-8')
         self.assertTrue(any('extra mirror file' in e for e in validate(self.root)['errors']))

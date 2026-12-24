@@ -5,7 +5,7 @@ ROOT=Path(__file__).resolve().parents[1];SKILL=ROOT/'skills/testcase-iteration'
 spec=importlib.util.spec_from_file_location('case_review',SKILL/'scripts/review_workbook.py');reviewer=importlib.util.module_from_spec(spec);spec.loader.exec_module(reviewer)
 class CaseReviewTests(unittest.TestCase):
     @classmethod
-    def setUpClass(cls):cls.templates=reviewer.read_workbook(SKILL/'assets/templates/通用软件测试用例模板_v1.0.xlsx')
+    def setUpClass(cls):cls.templates=reviewer.read_workbook(SKILL/'assets/templates/通用软件测试用例模板_v1.1.xlsx')
     def case(self):
         s=deepcopy(self.templates['功能模块（复制后改名）'])
         s['cells'].update({'A3':'CASE-001','B3':'配置','C3':'验证缺失配置时提示','D3':'P1','E3':'/','F3':'1.删除副本配置 2.启动','G3':'按已确认需求提示且不启动','H1':'模拟环境A','L1':'模拟环境B'})
@@ -18,7 +18,7 @@ class CaseReviewTests(unittest.TestCase):
         manifest=json.loads((SKILL/'references/source-manifest.json').read_text(encoding='utf-8'))
         for category,name in reviewer.TEMPLATES.items():
             p=SKILL/'assets/templates'/name
-            source=next(i for i in manifest['files'] if i['name']==name)
+            source=next(i for i in manifest['derived_templates'] if i['name']==name)
             self.assertEqual(hashlib.sha256(p.read_bytes()).hexdigest(),source['sha256'])
             result=reviewer.review(p,category,allow_empty=True)
             self.assertTrue(result['source_unchanged']);self.assertTrue(result['static_checks_passed'],result['issues']);self.assertFalse(result['unresolved'])
@@ -101,12 +101,12 @@ class CaseReviewTests(unittest.TestCase):
     def test_unknown_contract_not_ready(self):
         s=self.case();s['cells']['G3']='待确认返回值';self.assertIn('UNCONFIRMED',self.codes(s))
     def test_skip_examples_and_unsupported_sheet(self):
-        p=SKILL/'assets/templates/通用软件测试用例模板_v1.0.xlsx'
+        p=SKILL/'assets/templates/通用软件测试用例模板_v1.1.xlsx'
         result=reviewer.review(p,'general',{'专项测试':'自定义未知模板'},allow_empty=True)
         self.assertIn('UNMAPPED_SHEET',{i['code'] for i in result['issues']});self.assertTrue(result['unresolved'])
         self.assertNotIn('填写说明与示例',[s['sheet'] for s in result['sheets']])
     def test_cli_refuses_overwriting_workbook(self):
-        p=SKILL/'assets/templates/通用软件测试用例模板_v1.0.xlsx';before=p.read_bytes()
+        p=SKILL/'assets/templates/通用软件测试用例模板_v1.1.xlsx';before=p.read_bytes()
         result=subprocess.run([sys.executable,'-X','utf8',str(SKILL/'scripts/review_workbook.py'),'--workbook',str(p),'--category','general','--report',str(p)],capture_output=True)
         self.assertEqual(result.returncode,2);self.assertEqual(p.read_bytes(),before)
     def mapped_case(self):

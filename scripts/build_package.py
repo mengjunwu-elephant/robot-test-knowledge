@@ -2,7 +2,7 @@
 import argparse, hashlib, io, json, re, subprocess, zipfile
 from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
-NAMES = ("testcase-iteration", "pytest-generation", "report-generation")
+from skill_files import checked_worktree
 TEXT_SUFFIXES = {".json", ".md", ".py", ".yaml", ".yml"}
 
 def package_bytes(path):
@@ -17,7 +17,7 @@ def package_bytes(path):
 def build(output, channel="candidate"):
     if channel not in ("candidate", "release"):raise ValueError("invalid build channel")
     output = Path(output)
-    output.mkdir(parents=True, exist_ok=True)
+    approved = checked_worktree(ROOT)
     manifest = json.loads((ROOT/"plugin.json").read_text(encoding="utf-8"))
     version = manifest["version"]
     if not re.fullmatch(r"\d+\.\d+\.\d+", version):
@@ -28,13 +28,8 @@ def build(output, channel="candidate"):
                "INSTALL.md": package_bytes(ROOT/"packaging/INSTALL.md"),
                "update.py": package_bytes(ROOT/"packaging/update.py"),
                "Update.cmd": package_bytes(ROOT/"packaging/Update.cmd")}
-    for name in NAMES:
-        folder = ROOT/"skills"/name
-        for p in folder.rglob("*"):
-            if p.is_symlink():
-                raise ValueError("symlink in skill")
-            if p.is_file() and "__pycache__" not in p.parts and p.suffix != ".pyc":
-                entries[p.relative_to(ROOT).as_posix()] = package_bytes(p)
+    for name, data in approved.items():
+        entries["skills/"+name] = data.replace(b"\r\n", b"\n") if Path(name).suffix in TEXT_SUFFIXES else data
     source_hash = hashlib.sha256("".join(n+"\0"+hashlib.sha256(b).hexdigest()+"\n" for n,b in sorted(entries.items())).encode()).hexdigest()
     try:
         revision = subprocess.check_output(['git','-C',str(ROOT),'rev-parse','HEAD'],stderr=subprocess.DEVNULL).decode().strip()
@@ -57,6 +52,7 @@ def build(output, channel="candidate"):
             info.external_attr = 0o100644 << 16
             z.writestr(info, content)
     payload = buffer.getvalue()
+    output.mkdir(parents=True, exist_ok=True)
     if archive.exists():
         if archive.read_bytes()!=payload:raise FileExistsError('refusing to overwrite a different package: '+str(archive))
     else:

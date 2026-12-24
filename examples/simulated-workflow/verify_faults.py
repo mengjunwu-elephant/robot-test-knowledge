@@ -51,4 +51,128 @@ else:raise AssertionError('service accepted wrong return')
 assert obj.mode=='idle' and obj.requests[-1][0]=='get_mode'
 assert all(set(request)<= {'mode'} for _,request,_ in obj.requests)
 checks.append('service failure restores state and excludes validation controls from requests')
+# Inject changes at the protocol boundary. The two rejection tests are the subjects.
+class InvalidRead(fixture.MemoryConfig):
+    def get_mode(self):
+        super().get_mode()
+        return None
+
+class FailedRead(fixture.MemoryService):
+    def call(self, service, request, timeout_s):
+        response = super().call(service, request, timeout_s)
+        return {"success": False, "error": "READ_FAILED"} if service == "get_mode" else response
+
+def reject(obj):
+    if isinstance(obj, fixture.MemoryConfig):
+        setter.test_set_mode_invalid(obj, {"mode": "invalid"})
+    else:
+        service_setter.test_service_rejection(obj, {"parameters": {"mode": "invalid"},
+                                                "expected_error": "MODE_INVALID", "timeout_s": 0.5})
+
+def fail_read(obj, mutate=False):
+    if isinstance(obj, fixture.MemoryConfig):
+        read = obj.get_mode
+        def get_mode():
+            value = read()
+            return (None if not mutate else "eco") if len(obj.calls) == 3 else value
+        obj.get_mode = get_mode
+    else:
+        call = obj.call
+        def service_call(service, request, timeout_s):
+            response = call(service, request, timeout_s)
+            if len(obj.requests) == 3:
+                return {"success": True, "data": "eco"} if mutate else {"success": False}
+            return response
+        obj.call = service_call
+
+for cls, failed, log in [(fixture.MemoryConfig, InvalidRead, "calls"),
+                         (fixture.MemoryService, FailedRead, "requests")]:
+    obj = failed()
+    try:
+        reject(obj)
+    except AssertionError:
+        assert [x[0] for x in getattr(obj, log)] == ["get_mode"]
+        checks.append(cls.__name__ + " blocks write on invalid pre-read")
+    else:
+        raise AssertionError("matching failed reads passed")
+    for mutate in (False, True):
+        obj = cls()
+        fail_read(obj, mutate)
+        try:
+            reject(obj)
+        except AssertionError:
+            assert [x[0] for x in getattr(obj, log)] == ["get_mode","set_mode","get_mode","set_mode","get_mode"]
+            assert obj.mode == "idle"
+            checks.append(cls.__name__ + (" changed after rejection" if mutate else " invalid post-read"))
+        else:
+            raise AssertionError("invalid observation accepted")
+    obj = cls()
+    obj.mode = "eco"
+    reject(obj)
+    assert obj.mode == "eco"
+    checks.append(cls.__name__ + " other enum endpoint preserved")
+
+def run_progress(devices, states, confirm, log):
+    """Fictional bounded state exercise. Never wait on real time or real devices."""
+    pending = []
+    primary = None
+    try:
+        originals = [device.get_mode() for device in devices]
+        assert all(mode in ("idle","eco") for mode in originals)
+        for device, value in zip(devices, originals):
+            pending.append((device, value))
+            assert device.set_mode("eco") == {"accepted": True}
+            assert device.get_mode() == "eco"
+        stream = iter(states)
+        for _ in range(3):
+            state = next(stream, None)
+            log.append(state)
+            if state == "running":
+                break
+            if state != "waiting":
+                return "unavailable"
+        else:
+            return "timeout"
+        if not confirm:
+            return "cancelled"
+        if next(stream, None) != "running":
+            return "ended"
+        log.append("target")
+        return "complete"
+    except Exception as error:
+        primary = error
+        raise
+    finally:
+        errors = []
+        for device, value in reversed(pending):
+            try:
+                result = device.set_mode(value)
+                actual = device.get_mode()
+                assert result == {"accepted": True} and actual == value
+            except Exception as error:
+                errors.append(error)
+        if errors:
+            failure = RuntimeError("recovery", errors)
+            if primary is not None:
+                raise primary from failure
+            raise failure
+
+for states, confirm, expected in [([],True,"unavailable"), (["waiting"]*4,True,"timeout"),
+                                  (["running","ended"],True,"ended"), (["running"],False,"cancelled"),
+                                  (["waiting"]*2+["running"]*2,True,"complete")]:
+    log = []
+    devices = [fixture.MemoryConfig(),fixture.MemoryConfig()]
+    assert run_progress(devices, states, confirm, log) == expected
+    assert ("target" in log) == (expected == "complete")
+    if expected == "timeout":
+        assert log == ["waiting"]*3
+    assert all(o.mode == "idle" and o.calls[-2:] == [("set_mode","idle"),("get_mode",)] for o in devices)
+    checks.append("progress " + expected)
+try:
+    run_progress([RestoreFailure(), BothFailure()], [], False, [])
+except AssertionError as error:
+    assert len(error.__cause__.args[1]) == 2
+    checks.append("both cleanup errors retained with primary failure")
+else:
+    raise AssertionError("lost errors")
 print(json.dumps({'passed':True,'checks':checks,'scope':'fictional memory SDK and Service only'},ensure_ascii=False,indent=2))

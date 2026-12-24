@@ -39,13 +39,32 @@ class PackageTests(unittest.TestCase):
                     installer.install(self.package,home,True)
             self.assertFalse(home.exists())
 
+    def test_preflight_refuses_changed_distributed_files(self):
+        import shutil
+        from unittest.mock import patch
+        root=self.root/'repo'
+        for folder in ('skills','.agents/skills','packaging'):
+            shutil.copytree(ROOT/folder,root/folder)
+        for name in ('extra.docx','extra.xlsx','run.log','note.tmp','missing','corrupt'):
+            paths=[root/folder/'testcase-iteration' for folder in ('skills','.agents/skills')]
+            for path in paths:
+                if name=='missing':(path/'scripts/review_format.py').unlink()
+                elif name=='corrupt':next((path/'assets/templates').glob('*.xlsx')).write_bytes(b'')
+                else:(path/name).write_bytes(b'')
+            with patch('build_package.ROOT',root),self.assertRaisesRegex(ValueError,'mismatch'):
+                build(root/'dist')
+            self.assertFalse((root/'dist').exists())
+            for path in paths:
+                if name=='missing':shutil.copyfile(ROOT/'skills/testcase-iteration/scripts/review_format.py',path/'scripts/review_format.py')
+                elif name!='corrupt':(path/name).unlink()
+
     def test_archive_and_reproducibility(self):
         first=build(self.root/"one").read_bytes();second=build(self.root/"two").read_bytes()
         self.assertEqual(first,second)
         self.assertFalse(any("/projects/" in n or "/.git/" in n for n in self.names))
-        expected={"robot-test-knowledge/skills/testcase-iteration/assets/templates/"+name for name in ("通用软件测试用例模板_v1.0.xlsx","固件测试用例模板_v1.0.xlsx","ROS测试用例模板_v1.0.xlsx")}
+        expected={"robot-test-knowledge/skills/testcase-iteration/assets/templates/"+name for name in ("通用软件测试用例模板_v1.1.xlsx","固件测试用例模板_v1.1.xlsx","ROS测试用例模板_v1.1.xlsx")}
         self.assertEqual({n for n in self.names if n.endswith(".xlsx")},expected)
-        self.assertIn("robot-test-knowledge/skills/report-generation/assets/templates/专项测试报告模板_v1.0.docx", self.names)
+        self.assertEqual({n for n in self.names if n.endswith(".docx")},{"robot-test-knowledge/skills/report-generation/assets/templates/专项测试报告模板_v1.0.docx"})
         self.assertNotIn("robot-test-knowledge/skills/test-item-collection/SKILL.md", self.names)
         self.assertIn("robot-test-knowledge/skills/report-generation/internal/test-item-collection/scripts/fill_report_plan.py", self.names)
         self.assertEqual(json.loads((self.package/"plugin.json").read_text(encoding="utf-8"))["version"],json.loads((ROOT/"plugin.json").read_text(encoding="utf-8"))["version"])

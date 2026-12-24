@@ -15,4 +15,4 @@ python -m pytest -c examples/simulated-workflow/pytest.ini --confcutdir=examples
 
 测试插件自动加载应关闭，只启用明确需要的插件。本次执行记录、四项检查范围与局限见[模拟验收](../../docs/维护/模拟流程验收-20261012.md)。标准库工具回归不依赖pytest/Allure；模拟运行的依赖与结果单独记录。
 
-另有三条纯内存Service测试，验证请求字段与检查控制项分离、状态与业务值分别断言、拒绝响应及恢复。没有ROS运行时、端点或Topic频率阈值。使用python examples/simulated-workflow/verify_faults.py可重放7项故障探测（需要上述pytest/Allure依赖）。
+另有三条纯内存Service测试，验证请求字段与检查控制项分离、状态与业务值分别断言、拒绝响应及恢复。没有ROS运行时、端点或Topic频率阈值。使用python examples/simulated-workflow/verify_faults.py可重放故障和边界探测，包括拒绝前后读失败、第三次轮询、取消和多对象恢复（需要上述pytest/Allure依赖）。

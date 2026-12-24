@@ -1,5 +1,6 @@
 import argparse, ast, hashlib, json, re
 from pathlib import Path
+from skill_files import PUBLIC, checked_worktree
 ROOT=Path(__file__).resolve().parents[1]
 def validate(root=ROOT,sources=False):
  errors=[];checks=0
@@ -23,7 +24,10 @@ def validate(root=ROOT,sources=False):
   checks+=1
   try:ast.parse(p.read_text(encoding='utf-8'))
   except SyntaxError as e:errors.append(str(e))
- expected_names={'testcase-iteration','pytest-generation','report-generation'}
+ expected_names=set(PUBLIC)
+ checks+=1
+ try:checked_worktree(root)
+ except (ValueError,OSError) as error:errors.append(str(error))
  for base in [root/'skills',root/'.agents/skills']:
   checks+=1
   if not base.exists() or {p.name for p in base.iterdir() if p.is_dir() and p.name!='__pycache__'}!=expected_names:errors.append('unexpected skill set '+str(base.relative_to(root)))

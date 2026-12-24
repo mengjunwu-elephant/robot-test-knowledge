@@ -4,7 +4,7 @@ import xml.etree.ElementTree as ET
 from pathlib import Path
 NS={'m':'http://schemas.openxmlformats.org/spreadsheetml/2006/main'}
 R='{http://schemas.openxmlformats.org/officeDocument/2006/relationships}id'
-TEMPLATES={'general':'通用软件测试用例模板_v1.0.xlsx','firmware':'固件测试用例模板_v1.0.xlsx','ros':'ROS测试用例模板_v1.0.xlsx'}
+TEMPLATES={'general':'通用软件测试用例模板_v1.1.xlsx','firmware':'固件测试用例模板_v1.1.xlsx','ros':'ROS测试用例模板_v1.1.xlsx'}
 STATES={'Pass','Fail','Blocked','Not Executed','N/A'}
 SKIP={'测试需求与环境','填写说明与示例'}
 def xy(ref):
@@ -133,6 +133,19 @@ def missing_observation(value):
         re.search('待确认|待填写|待补|待实测|未提供|未执行|暂无数据', value))
 
 
+def body_scope(sheet,header):
+    """A formula is evidence of occupancy even without a cached value."""
+    formulas=sorted((r for r in sheet.get('formulas',[]) if xy(r)[0]>header),key=xy)
+    occupied={r for r,value in sheet['cells'].items() if value and xy(r)[0]>header}
+    occupied.update(formulas)
+    rows={xy(r)[0] for r in occupied}
+    for merge in sheet['merges']:
+        top,left,bottom,_=box(merge)
+        if top<bottom and addr(top,left) in occupied:
+            rows.update(range(top+1,bottom+1))
+    return {'candidate_rows':sorted(rows),'formula_cells':formulas,
+            'unresolved_rows':sorted({xy(r)[0] for r in formulas})}
+
 def inspect_sheet(name,sheet,template,mode='design'):
     issues=[];count=0
     def issue(code,row,col,message,severity='error'):
@@ -165,7 +178,10 @@ def inspect_sheet(name,sheet,template,mode='design'):
         for col,label in labels.items():
             if label not in template['known_roles']:issue('UNMAPPED_ROLE',header_rows,col,'字段语义未确认：'+label,'warning')
             if label in {'执行状态','实际结果','测试证据'} and not any(col in group.values() for group in template['execution_groups'].values()):issue('UNMAPPED_EXECUTION',header_rows,col,'未声明该执行字段对应的状态/实际结果/证据分组','warning')
-    candidates=sorted({xy(k)[0] for k,v in sheet['cells'].items() if xy(k)[0]>header_rows and v})
+    scope=body_scope(sheet,header_rows)
+    candidates=scope['candidate_rows']
+    for ref in scope['formula_cells']:
+        issue('FORMULA_NOT_EVALUATED',*xy(ref),'公式未重新计算，缓存可能缺失或过期','warning')
     seen={};active=[]
     for row in candidates:
         if not any(cell(sheet,row,col)[0] for col in design_cols):
@@ -194,8 +210,6 @@ def inspect_sheet(name,sheet,template,mode='design'):
                 evidence_col=group.get('evidence')
                 if value in {'Fail','Blocked'} and evidence_col and missing_observation(cell(sheet,row,evidence_col)[0]):issue('EVIDENCE',row,evidence_col,'失败/阻塞缺少证据')
                 if value=='Pass' and missing_observation(actual):issue('PASS_WITHOUT_ACTUAL',row,col,'Pass缺少实际观察；有观察也不能证明真实执行')
-        for col in sheet.get('formulas',[]):
-            if xy(col)[0]==row:issue('FORMULA_NOT_EVALUATED',row,xy(col)[1],'公式仅保留缓存读取，未重新计算','warning')
     independent=execution|{c for c,l in labels.items() if l in {'测试步骤','预期结果','预期结果／判定标准'}}
     for merge in sheet['merges']:
         r1,c1,r2,c2=box(merge)
@@ -215,7 +229,7 @@ def inspect_sheet(name,sheet,template,mode='design'):
                 environments=sorted({cell(sheet,1,c)[0] for c in columns if c in execution})
             issue('MERGED_JUDGEMENT',r1,c1,
                   f'{merge} 锚点 {addr(r1,c1)}，跨独立字段或测试项 {fields_text}，环境组 {environments}，行 {active_rows}')
-    return {'sheet':name,'case_items':count,'issues':issues,'shared_steps':template.get('shared_steps',{}),'field_mapping':{addr(1,c)[:-1]:role for c,role in labels.items()},'excluded_columns':excluded}
+    return {'sheet':name,'case_items':count,**scope,'issues':issues,'shared_steps':template.get('shared_steps',{}),'field_mapping':{addr(1,c)[:-1]:role for c,role in labels.items()},'excluded_columns':excluded}
 def review(path,category,mapping=None,mode='design',allow_empty=False,layouts=None,sheet_names=None):
     path=Path(path);before=hashlib.sha256(path.read_bytes()).hexdigest()
     sheets=read_workbook(path);templates=read_workbook(Path(__file__).resolve().parents[1]/'assets/templates'/TEMPLATES[category]);mapping=mapping or {}

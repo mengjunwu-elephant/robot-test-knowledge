@@ -2,7 +2,7 @@
 import argparse, hashlib, json, posixpath, zipfile
 from pathlib import Path
 import xml.etree.ElementTree as ET
-from review_workbook import NS, R, xy, addr, box, read_workbook, occupied_columns, excluded_columns, column_number, ROLE_ALIASES
+from review_workbook import NS, R, xy, addr, box, read_workbook, occupied_columns, excluded_columns, column_number, ROLE_ALIASES, body_scope
 
 PROFILE=Path(__file__).resolve().parents[1]/'references/gripper-v1.4.1-format.json'
 
@@ -21,8 +21,9 @@ def load_styles(path):
                 e=border.find('m:'+side,NS);color=e.find('m:color',NS) if e is not None else None
                 edges[side]={'style':e.get('style') if e is not None else None,'rgb':color.get('rgb') if color is not None else None}
             pattern=fills[int(xf.get('fillId','0'))].find('m:patternFill',NS)
+            foreground=pattern.find('m:fgColor',NS) if pattern is not None else None
             b=font.find('m:b',NS)
-            styles.append({'font':{'name':val('name'),'sz':val('sz')},'bold':b is not None and b.get('val','1') not in ('0','false'),'alignment':alignment.attrib if alignment is not None else {},'border':edges,'fill':pattern.get('patternType','none') if pattern is not None else 'none'})
+            styles.append({'font':{'name':val('name'),'sz':val('sz')},'bold':b is not None and b.get('val','1') not in ('0','false'),'alignment':alignment.attrib if alignment is not None else {},'border':edges,'fill_color':dict(foreground.attrib) if foreground is not None else {},'fill':pattern.get('patternType','none') if pattern is not None else 'none'})
         rels={e.get('Id'):e.get('Target') for e in ET.fromstring(z.read('xl/_rels/workbook.xml.rels'))}
         result={}
         for sh in ET.fromstring(z.read('xl/workbook.xml')).find('m:sheets',NS):
@@ -33,7 +34,7 @@ def load_styles(path):
         return result
 
 def team_profile(data, baseline, layouts):
-    result={'sheets':{}}
+    result={'sheets':{},'change_fills':baseline['change_fills']}
     roles=baseline['roles']
     for name,sheet in data.items():
         cells=sheet['cells'];layout=layouts.get(name)
@@ -117,7 +118,11 @@ def review(path,sheet_names=None,mapping=None,profile_path=None,baseline='team',
             row,col=xy(ref)
             flexible=row==1 and header==2 and sheet['cells'].get(addr(2,col))=='实际结果'
             if not flexible and sheet['cells'].get(ref,'')!=h['label']:issue('FORMAT_FIELD',name,ref,'字段位置与配方不同，需先确认映射')
-        rows=sorted({xy(ref)[0] for ref,value in sheet['cells'].items() if value and xy(ref)[0]>header})
+        scope=body_scope(sheet,header)
+        rows=scope['candidate_rows']
+        coverage[name].update(scope,last_row=max(rows,default=header))
+        for ref in scope['formula_cells']:
+            issue('FORMULA_NOT_EVALUATED',name,ref,'公式仅核对样式，缓存可能缺失或过期','warning')
         if not rows:issue('EMPTY_FORMAT_SCOPE',name,'A1','没有可核对的用例正文','warning');continue
         last=max(rows);maxcol=max(xy(col+'1')[1] for col in fields)
         merges=[box(m) for m in sheet['merges']]
@@ -138,7 +143,17 @@ def review(path,sheet_names=None,mapping=None,profile_path=None,baseline='team',
                     for key in ('horizontal','vertical','wrapText'):
                         if body and key=='horizontal' and fields[addr(1,col)[:-1]].get('unresolved'):continue
                         if st['alignment'].get(key)!=rule['alignment'].get(key):issue('ALIGN_'+key.upper(),name,ref,'应为 '+key+'='+str(rule['alignment'].get(key)))
-                    if body and st['fill']!='none':issue('BODY_FILL',name,ref,'正式正文应无背景填充')
+                if body and st['fill']!='none':
+                    allowed=profile.get('change_fills')
+                    color=st['fill_color']
+                    if allowed is None:
+                        issue('BODY_FILL',name,ref,'当前项目配方要求正文无背景填充')
+                    elif st['fill']!='solid':
+                        issue('BODY_FILL',name,ref,'变更色应使用实心填充')
+                    elif set(color)!={'rgb'}:
+                        issue('BODY_FILL_UNRESOLVED',name,ref,'颜色未解析为模板 RGB，须核对实际显示及变更含义','warning')
+                    elif color['rgb'].upper() not in allowed:
+                        issue('BODY_FILL',name,ref,'正文颜色与模板新增/修改/删除变更色不一致')
                 for side in ('left','right','top','bottom'):
                     if merged and not {'left':col==merged[1],'right':col==merged[3],'top':row==merged[0],'bottom':row==merged[2]}[side]:continue
                     edge=st['border'][side]
