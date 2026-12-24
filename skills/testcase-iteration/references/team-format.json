@@ -56,6 +56,24 @@
     "响应时间": "left",
     "回归测试记录": "left",
     "异常／回归记录": "left",
-    "测试证据": "left"
+    "测试证据": "left",
+    "所属模块": "center",
+    "ROS 接口名称": "center",
+    "消息／服务／动作类型": "left",
+    "测试项": "center",
+    "老化脚本逻辑": "left",
+    "预期结果／判定标准": "left",
+    "python运行1000次平均响应时间（ms）": "left",
+    "python运行1000次最大最小值（ms）": "left",
+    "python运行1000次中位数值（ms）": "left",
+    "python运行1000次方差": "left",
+    "python丢包率": "left",
+    "python错误率": "left",
+    "python测试截图": "left"
+  },
+  "change_fills": {
+    "FFE2F0D9": "新增",
+    "FFFFF2CC": "修改",
+    "FFD9D9D9": "删除"
   }
 }

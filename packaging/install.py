@@ -29,18 +29,52 @@ def guard(root, target):
             break
         if part.is_symlink():
             raise ValueError("refusing symlink destination: " + str(part))
-def install(package, user_root, apply=False):
+def check_existing(dest, payload, channel, catalog):
+    """Classify an occupied version without moving it or rewriting its catalog."""
+    if not dest.exists():
+        return
+    current = {p.relative_to(dest).as_posix(): p for p in dest.rglob("*") if p.is_file()}
+    differences = set(current) ^ set(payload)
+    differences.update(n for n in current.keys() & payload.keys() if digest(current[n]) != digest(payload[n]))
+    if not differences:
+        return
+    try:
+        old = json.loads((dest/"build-info.json").read_text(encoding="utf-8"))
+        previous = old.get("channel") if isinstance(old, dict) else None
+    except (OSError, ValueError):
+        previous = None
+    if channel == "release" and previous == "candidate":
+        reason = "legacy candidate occupies release path"
+        if differences - {"build-info.json", "package-manifest.json"}:
+            reason += " (content differs, check local edits against the original candidate)"
+    elif previous not in ("candidate", "release"):
+        reason = "unknown installed source or partial installation"
+    else:
+        reason = "installed version changed, check local edits"
+    raise FileExistsError(f"{reason}. Differences: {sorted(differences)}. Back up {dest} and "
+                          f"{catalog}, verify hashes, then use a separate trial root or migrate manually. "
+                          "No files replaced.")
+
+
+def install(package, user_root=None, apply=False):
     package = Path(package).resolve()
-    home = Path(user_root).absolute()
+    home = Path(user_root).absolute() if user_root is not None else Path.home()
     manifest = json.loads((package/"plugin.json").read_text(encoding="utf-8"))
     version = manifest["version"]
     if manifest["name"] != NAME or not re.fullmatch(r"\d+\.\d+\.\d+", version):
         raise ValueError("unexpected plugin identity")
     lock = json.loads((package/"package-manifest.json").read_text(encoding="utf-8"))
+    if lock.get("name") != NAME or lock.get("version") != version:
+        raise ValueError("package lock identity mismatch")
     names = lock["files"]
     if "plugin.json" not in names:
         raise ValueError("missing plugin manifest hash")
-    payload = {}
+    # Preserve the complete verified payload. The lock is outside its own hash list.
+    package_files = {"plugin.json", "update.py", "install.py", "Update.cmd", "build-info.json",
+                     "Install.cmd", "INSTALL.md"}
+    if not package_files.issubset(names):
+        raise ValueError("missing required package files: " + str(sorted(package_files - names.keys())))
+    payload = {"package-manifest.json": package/"package-manifest.json"}
     for name, sha in names.items():
         rel = Path(name)
         if rel.is_absolute() or ".." in rel.parts or "\\" in name:
@@ -48,14 +82,29 @@ def install(package, user_root, apply=False):
         p = package/rel
         if p.is_symlink() or not p.is_file() or digest(p) != sha:
             raise ValueError("package checksum mismatch: " + name)
-        if name in ("plugin.json", "update.py", "install.py", "Update.cmd", "build-info.json") or name.startswith("skills/"):
-            payload[name] = p
+        if name not in package_files and not name.startswith("skills/"):
+            raise ValueError("unexpected package file: " + name)
+        payload[name] = p
     for skill in ("testcase-iteration", "pytest-generation", "report-generation"):
         if f"skills/{skill}/SKILL.md" not in payload:
             raise ValueError("missing skill " + skill)
-    identity=json.loads((package/"build-info.json").read_text(encoding="utf-8")) if "build-info.json" in payload else {"version":version,"channel":"legacy-unrecorded"}
-    if identity.get("version")!=version:raise ValueError("build identity version mismatch")
-    dest = home/".codex/plugins/local"/NAME/version
+    identity = json.loads(payload["build-info.json"].read_text(encoding="utf-8"))
+    channel = identity.get("channel")
+    if channel not in ("candidate", "release") or identity.get("version") != version:
+        raise ValueError("unknown build channel or version")
+    summary = "".join(n+"\0"+sha+"\n" for n,sha in sorted(names.items()) if n != "build-info.json")
+    fingerprint = hashlib.sha256(summary.encode()).hexdigest()
+    if fingerprint != identity.get("payload_sha256"):
+        raise ValueError("build payload fingerprint mismatch")
+    trial = channel == "candidate"
+    if trial and (user_root is None or home.resolve() == Path.home().resolve()):
+        return {"build_info": identity, "applied": False, "registered": False,
+                "next": "Candidate preview only. Supply --user-root with an isolated directory and --apply. "
+                        "No personal files written."}
+    if trial:
+        dest = home/".codex/rtk-candidates"/(version+"-"+fingerprint[:16])
+    else:
+        dest = home/".codex/plugins/local"/NAME/version
     catalog = home/".agents/plugins/marketplace.json"
     check_destination_paths(dest, catalog, payload)
     guard(home, dest); guard(home, catalog)
@@ -73,18 +122,25 @@ def install(package, user_root, apply=False):
     existing = [e for e in data["plugins"] if e.get("name") == NAME]
     if len(existing) > 1:
         raise ValueError("duplicate existing plugin entries")
+    register = True
     if existing:
-        old = existing[0]
-        oldpath = old.get("source", {}).get("path", "") if isinstance(old.get("source"), dict) else ""
-        if not oldpath.startswith("./.codex/plugins/local/robot-test-knowledge/"):
+        source = existing[0].get("source")
+        if not isinstance(source, dict) or source.get("source") != "local":
             raise FileExistsError("same plugin name belongs to another source")
+        oldpath = source.get("path", "")
+        official = re.fullmatch(r"\./\.codex/plugins/local/robot-test-knowledge/(\d+\.\d+\.\d+)", oldpath)
+        candidate = re.fullmatch(r"\./\.codex/rtk-candidates/\d+\.\d+\.\d+-[a-f0-9]{16}", oldpath)
+        if not (official or candidate):
+            raise FileExistsError("same plugin name belongs to another source")
+        if official and trial:
+            # Never redirect an already registered release, even in a test root.
+            register = False
+        elif official and tuple(map(int, official[1].split("."))) > tuple(map(int, version.split("."))):
+            raise FileExistsError("refusing to downgrade registered release")
         data["plugins"] = [entry if e.get("name") == NAME else e for e in data["plugins"]]
     else:
         data["plugins"].append(entry)
-    if dest.exists():
-        current = {p.relative_to(dest).as_posix(): p for p in dest.rglob("*") if p.is_file()}
-        if set(current) != set(payload) or any(digest(current[n]) != digest(p) for n,p in payload.items()):
-            raise FileExistsError("installed version changed; refusing overwrite")
+    check_existing(dest, payload, channel, catalog)
     if apply:
         if not dest.exists():
             dest.parent.mkdir(parents=True, exist_ok=True)
@@ -102,6 +158,7 @@ def install(package, user_root, apply=False):
                 if dest.exists():
                     raise FileExistsError("version appeared during installation; retry")
                 staged.rename(dest)
+    if apply and register and existing != [entry]:
         catalog.parent.mkdir(parents=True, exist_ok=True)
         if catalog.exists():
             backup = catalog.with_name("marketplace.before-robot-test-knowledge.json")
@@ -116,12 +173,16 @@ def install(package, user_root, apply=False):
         finally:
             if os.path.exists(temp):
                 os.unlink(temp)
-    return {"build_info":identity,"applied": apply, "plugin_path": str(dest), "marketplace": str(catalog),
-            "next": "Restart app, choose personal plugin source, install the plugin, then open a new chat."}
+    message = "Restart app, choose personal plugin source, then open a new chat."
+    if trial:
+        message = ("Isolated candidate only. Verify the test catalog and build-info.json." if register
+                   else "Release registration preserved. Use a separate --user-root for trial registration.")
+    return {"build_info":identity, "applied":apply, "registered":apply and register,
+            "plugin_path":str(dest), "marketplace":str(catalog), "next":message}
 if __name__ == "__main__":
     p = argparse.ArgumentParser()
     p.add_argument("--package", type=Path, default=Path(__file__).resolve().parent)
-    p.add_argument("--user-root", type=Path, default=Path.home())
+    p.add_argument("--user-root", type=Path)
     p.add_argument("--apply", action="store_true")
     a = p.parse_args()
     try:

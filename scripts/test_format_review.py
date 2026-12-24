@@ -58,6 +58,38 @@ class FormatTests(unittest.TestCase):
     def test_body_fill(self):
         def change(st,sh):st.find('m:fills',checker.NS)[0].find('m:patternFill',checker.NS).set('patternType','solid')
         self.assertIn('BODY_FILL',self.codes(self.fixture(change)))
+    def colored_case(self,color,merged=False,pattern='solid'):
+        def change(st,sh):
+            fills=st.find('m:fills',checker.NS)
+            fill=node('fill');pf=node('patternFill',patternType=pattern)
+            pf.append(node('fgColor',**color));fill.append(pf);fills.append(fill)
+            xfs=st.find('m:cellXfs',checker.NS)
+            import copy
+            xf=copy.deepcopy(xfs[1]);xf.set('fillId','1');xfs.append(xf)
+            for cell in sh.findall('.//m:c',checker.NS):
+                if cell.get('r')==('B4' if merged else 'A3'):cell.set('s','3')
+        return self.fixture(change,merged)
+    def test_team_allows_template_change_colors_read_only(self):
+        for rgb in ('FFE2F0D9','FFFFF2CC','FFD9D9D9'):
+            with self.subTest(rgb=rgb):
+                path=self.colored_case({'rgb':rgb});before=path.read_bytes()
+                result=checker.review(path)
+                self.assertTrue(result['static_format_passed'],result['issues'])
+                self.assertFalse(result['unresolved']);self.assertEqual(before,path.read_bytes())
+    def test_team_rejects_non_change_rgb_and_patterns(self):
+        for rgb,pattern in [('FFFF0000','solid'),('FFE2F0D9','darkGrid')]:
+            result=checker.review(self.colored_case({'rgb':rgb},pattern=pattern))
+            self.assertIn('BODY_FILL',{i['code'] for i in result['issues']})
+    def test_theme_and_indexed_colors_need_review(self):
+        for color in ({'theme':'6','tint':'0.4'},{'indexed':'3'}):
+            result=checker.review(self.colored_case(color))
+            self.assertTrue(result['unresolved']);self.assertFalse(result['scope_complete'])
+            self.assertIn('BODY_FILL_UNRESOLVED',{i['code'] for i in result['issues']})
+    def test_merged_non_anchor_fill_is_checked(self):
+        result=checker.review(self.colored_case({'rgb':'FFFF0000'},merged=True))
+        self.assertTrue(any(i['code']=='BODY_FILL' and i['cell']=='B4' for i in result['issues']))
+    def test_gripper_retains_approved_no_fill_recipe(self):
+        self.assertIn('BODY_FILL',self.codes(self.colored_case({'rgb':'FFE2F0D9'})))
     def test_merged_perimeter(self):
         self.assertTrue(checker.review(self.fixture(merged=True),baseline='gripper')['static_format_passed'])
         def change(st,sh):

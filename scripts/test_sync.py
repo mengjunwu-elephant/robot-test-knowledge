@@ -9,8 +9,10 @@ def run():
   root=Path(tmp);repo=root/'repo';repo.mkdir()
   import shutil
   shutil.copytree(ROOT/'skills',repo/'skills',ignore=shutil.ignore_patterns('__pycache__','*.pyc'))
+  (repo/'packaging').mkdir()
+  shutil.copyfile(ROOT/'packaging/skill-files.json',repo/'packaging/skill-files.json')
   def git(*args):return subprocess.check_output(['git','-C',str(repo),*args],stderr=subprocess.PIPE).decode().strip()
-  git('init','-b','main');git('add','skills');git('-c','user.name=Offline Test','-c','user.email=offline@example.invalid','commit','-m','fixture')
+  git('init','-b','main');git('add','skills','packaging');git('-c','user.name=Offline Test','-c','user.email=offline@example.invalid','commit','-m','fixture')
   commit=git('rev-parse','HEAD');target=root/'target'
   sync(repo,commit,target);assert not target.exists();checks.append('dry run creates no files')
   result=sync(repo,commit,target,True)
@@ -36,11 +38,29 @@ def run():
   def legacy_git(*args):return subprocess.check_output(['git','-C',str(legacy),*args],stderr=subprocess.PIPE).decode().strip()
   legacy_git('init','-b','main');legacy_git('add','skills');legacy_git('-c','user.name=Offline Test','-c','user.email=offline@example.invalid','commit','-m','legacy')
   legacy_commit=legacy_git('rev-parse','HEAD');legacy_target=root/'legacy-target'
-  legacy_result=sync(legacy,legacy_commit,legacy_target,True)
-  assert (legacy_target/'.agents/skills/testcase-iteration/SKILL.md').is_file()
-  assert (legacy_target/'.agents/skills/pytest-generation/SKILL.md').is_file()
-  assert not (legacy_target/'.agents/skills/report-generation').exists()
-  checks.append('legacy two-skill commit export')
+  try:sync(legacy,legacy_commit,legacy_target,True)
+  except ValueError:checks.append('unknown two-skill snapshot refused')
+  else:raise AssertionError('unapproved legacy layout accepted')
+  assert not legacy_target.exists()
+  for i,name in enumerate(('extra.docx','extra.xlsx','run.log','note.tmp','missing')):
+   if name=='missing':
+    git('rm','skills/testcase-iteration/scripts/review_format.py')
+   else:
+    for prefix in ('skills','.agents/skills'):
+     path=repo/prefix/'testcase-iteration'/name
+     path.parent.mkdir(parents=True,exist_ok=True)
+     path.write_bytes(b'')
+     git('add',path.relative_to(repo).as_posix())
+   git('-c','user.name=Offline Test','-c','user.email=offline@example.invalid','commit','-m','unexpected file')
+   unsafe=git('rev-parse','HEAD')
+   dest=root/('invalid'+str(i))
+   for apply in (False,True):
+    try:sync(repo,unsafe,dest,apply)
+    except ValueError as error:assert (name if name!='missing' else 'review_format.py') in str(error)
+    else:raise AssertionError('invalid manifest accepted')
+    assert not dest.exists()
+   git('checkout','--detach',commit)
+   checks.append('preflight '+name)
   current=sync(ROOT,subprocess.check_output(['git','-C',str(ROOT),'rev-parse','HEAD'],stderr=subprocess.PIPE).decode().strip(),root/'current-preview')
   assert any(name.startswith('report-generation/') for name in current['files']);checks.append('current commit includes report skill')
   old='c6b7b490b8540056ff5b3abbbaa9ab4d93d12b4d'
@@ -49,10 +69,15 @@ def run():
   except subprocess.CalledProcessError:
    checks.append('formal v0.8.6 commit unavailable in this checkout')
   else:
-   old_result=sync(ROOT,old,root/'old-preview')
+   old_result=sync(ROOT,old,root/'old-preview',True)
    assert any(name.startswith('testcase-iteration/') for name in old_result['files'])
    assert not any(name.startswith('report-generation/') for name in old_result['files'])
    checks.append('formal v0.8.6 commit export')
+  tag='84541a5869ccae8e2f7b319270eb07b64ce2b1c0'
+  if subprocess.run(['git','-C',str(ROOT),'cat-file','-e',tag],stderr=subprocess.PIPE).returncode==0:
+   result=sync(ROOT,tag,root/'v091',True)
+   assert len(result['files'])==60 and (root/'v091/.agents/skills/report-generation/SKILL.md').is_file()
+   checks.append('formal v0.9.1 commit export')
   partial=root/'partial';partial.mkdir();(partial/'skills').mkdir()
   for name in ('testcase-iteration','pytest-generation'):
    shutil.copytree(ROOT/'skills'/name,partial/'skills'/name,ignore=shutil.ignore_patterns('__pycache__','*.pyc'))
@@ -70,5 +95,5 @@ def run():
   assert not (partial_target/'.agents/skills/report-generation'/'references.md').exists()
   assert not (partial_target/'knowledge.lock.json').exists()
  result={'passed':True,'checks':checks,'scope':'isolated temporary Git repository; no source project changes'}
- (ROOT/'sync-test-result.json').write_text(json.dumps(result,ensure_ascii=False,indent=2)+'\n',encoding='utf-8');print(json.dumps(result))
+ (ROOT/'sync-test-result.json').write_text(json.dumps(result,ensure_ascii=False,indent=2)+'\n',encoding='utf-8',newline='\n');print(json.dumps(result))
 if __name__=='__main__':run()

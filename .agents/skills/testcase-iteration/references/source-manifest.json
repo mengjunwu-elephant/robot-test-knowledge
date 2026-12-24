@@ -60,5 +60,28 @@
       "sha256": "4699d3852eb354f63b2aeeea74f8e34f5e8f80c68747b8f7dd7ec5ca550666f3",
       "role": "static method evidence, not SDK contract"
     }
+  ],
+  "derived_templates": [
+    {
+      "name": "ROS测试用例模板_v1.1.xlsx",
+      "version": "1.1",
+      "sha256": "1d246fce14140bcaaa978ae74776b9d1137cc231c0c43e9de8d79689b2b6d7fe",
+      "source": "ROS测试用例模板_v1.0.xlsx",
+      "source_sha256": "abbbac39ffb22b6cbf1e9fb0e3f8ff515741796c0089f2e7474a9e955dadeca4"
+    },
+    {
+      "name": "固件测试用例模板_v1.1.xlsx",
+      "version": "1.1",
+      "sha256": "aab665a6b315db0eea70d27837e88739bd575cf27e3abcdc3582ac5e3838c99c",
+      "source": "固件测试用例模板_v1.0.xlsx",
+      "source_sha256": "94c435eeeda0783a2d23a584eeac95c6c796049fac08909763766e12a8581b82"
+    },
+    {
+      "name": "通用软件测试用例模板_v1.1.xlsx",
+      "version": "1.1",
+      "sha256": "83727d4be6ba85cdb9f70a719da97063dbaa630e7f10947c59d94db9012f00b3",
+      "source": "通用软件测试用例模板_v1.0.xlsx",
+      "source_sha256": "fde1a7849e6e1bc097ad79720ec48c5a5de4b2dabb19ecd9f74eb944d943d1e6"
+    }
   ]
 }

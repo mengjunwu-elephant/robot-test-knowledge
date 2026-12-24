@@ -4,7 +4,7 @@ import xml.etree.ElementTree as ET
 from pathlib import Path
 NS={'m':'http://schemas.openxmlformats.org/spreadsheetml/2006/main'}
 R='{http://schemas.openxmlformats.org/officeDocument/2006/relationships}id'
-TEMPLATES={'general':'通用软件测试用例模板_v1.0.xlsx','firmware':'固件测试用例模板_v1.0.xlsx','ros':'ROS测试用例模板_v1.0.xlsx'}
+TEMPLATES={'general':'通用软件测试用例模板_v1.1.xlsx','firmware':'固件测试用例模板_v1.1.xlsx','ros':'ROS测试用例模板_v1.1.xlsx'}
 STATES={'Pass','Fail','Blocked','Not Executed','N/A'}
 SKIP={'测试需求与环境','填写说明与示例'}
 def xy(ref):
@@ -108,6 +108,15 @@ def approved_template(sheet,layout):
     for merge in merges:
         a,b,c,d=box(merge)
         if not start<=a<=c<=end or b>d:raise ValueError('invalid header merge')
+    shared=layout.get('shared_steps',{})
+    if not isinstance(shared,dict):
+        raise ValueError('shared_steps must give a reason per range')
+    for ref,reason in shared.items():
+        a,b,c,d=box(ref)
+        if (ref not in sheet['merges'] or a<=end or c<=a or b!=d
+            or labels.get(b) not in {'测试步骤','预期结果','预期结果／判定标准'}
+            or not isinstance(reason,str) or not reason.strip()):
+            raise ValueError('invalid approved shared steps '+ref)
     groups={};used=set()
     for group in layout.get('execution_groups',[]):
         if not isinstance(group,dict) or not {'status','actual'}<=set(group):raise ValueError('execution group needs status and actual')
@@ -117,7 +126,28 @@ def approved_template(sheet,layout):
             if col in used:raise ValueError('execution column belongs to multiple groups')
             used.add(col)
         groups[converted['status']]=converted
-    return {'cells':headers,'merges':merges,'formulas':[],'header_rows':end,'start_row':start,'labels':labels,'required_roles':required,'execution_groups':groups,'excluded_columns':excluded,'known_roles':known}
+    return {'cells':headers,'merges':merges,'formulas':[],'header_rows':end,'start_row':start,'labels':labels,'required_roles':required,'execution_groups':groups,'shared_steps':shared,'excluded_columns':excluded,'known_roles':known}
+
+def missing_observation(value):
+    return not value or value.casefold() in {'/', '-', '—', 'n/a', 'pass', 'fail', 'blocked', '符合预期'} or bool(
+        re.search('待确认|待填写|待补|待实测|未提供|未执行|暂无数据', value))
+
+
+def body_scope(sheet,header):
+    """A formula is evidence of occupancy even without a cached value."""
+    formulas=sorted((r for r in sheet.get('formulas',[]) if xy(r)[0]>header),key=xy)
+    occupied={r for r,value in sheet['cells'].items() if value and xy(r)[0]>header}
+    occupied.update(formulas)
+    direct_rows={xy(r)[0] for r in occupied}
+    rows=direct_rows.copy()
+    for merge in sheet['merges']:
+        top,left,bottom,_=box(merge)
+        if top<bottom and addr(top,left) in occupied:
+            rows.update(range(top+1,bottom+1))
+    continuations=rows-direct_rows
+    return {'candidate_rows':sorted(rows),'formula_cells':formulas,
+            'merge_only_rows':sorted(continuations),
+            'unresolved_rows':sorted(continuations|{xy(r)[0] for r in formulas})}
 
 def inspect_sheet(name,sheet,template,mode='design'):
     issues=[];count=0
@@ -151,9 +181,16 @@ def inspect_sheet(name,sheet,template,mode='design'):
         for col,label in labels.items():
             if label not in template['known_roles']:issue('UNMAPPED_ROLE',header_rows,col,'字段语义未确认：'+label,'warning')
             if label in {'执行状态','实际结果','测试证据'} and not any(col in group.values() for group in template['execution_groups'].values()):issue('UNMAPPED_EXECUTION',header_rows,col,'未声明该执行字段对应的状态/实际结果/证据分组','warning')
-    candidates=sorted({xy(k)[0] for k,v in sheet['cells'].items() if xy(k)[0]>header_rows and v})
+    scope=body_scope(sheet,header_rows)
+    candidates=scope['candidate_rows']
+    for ref in scope['formula_cells']:
+        issue('FORMULA_NOT_EVALUATED',*xy(ref),'公式未重新计算，缓存可能缺失或过期','warning')
     seen={};active=[]
+    inherited=set(scope['merge_only_rows'])
     for row in candidates:
+        if row in inherited:
+            issue('MERGE_ONLY_ROW',row,1,'仅有合并续行，无法证明存在独立测试项','warning')
+            continue
         if not any(cell(sheet,row,col)[0] for col in design_cols):
             if any(cell(sheet,row,col)[0] for col in execution):issue('ORPHAN_RESULT',row,min(execution),'有执行记录但没有对应设计项')
             continue
@@ -178,15 +215,28 @@ def inspect_sheet(name,sheet,template,mode='design'):
                 actual_col=group['actual'];actual,_=cell(sheet,row,actual_col)
                 if value in {'Not Executed','N/A'} and actual:issue('UNEXECUTED_RESULT',row,actual_col,'未执行/N/A不得填实际结果')
                 evidence_col=group.get('evidence')
-                if value in {'Fail','Blocked'} and evidence_col and not cell(sheet,row,evidence_col)[0]:issue('EVIDENCE',row,evidence_col,'失败/阻塞缺少证据')
-                if value=='Pass' and not actual:issue('PASS_WITHOUT_ACTUAL',row,col,'Pass缺少实际观察；有观察也不能证明真实执行')
-        for col in sheet.get('formulas',[]):
-            if xy(col)[0]==row:issue('FORMULA_NOT_EVALUATED',row,xy(col)[1],'公式仅保留缓存读取，未重新计算','warning')
+                if value in {'Fail','Blocked'} and evidence_col and missing_observation(cell(sheet,row,evidence_col)[0]):issue('EVIDENCE',row,evidence_col,'失败/阻塞缺少证据')
+                if value=='Pass' and missing_observation(actual):issue('PASS_WITHOUT_ACTUAL',row,col,'Pass缺少实际观察；有观察也不能证明真实执行')
     independent=execution|{c for c,l in labels.items() if l in {'测试步骤','预期结果','预期结果／判定标准'}}
     for merge in sheet['merges']:
         r1,c1,r2,c2=box(merge)
-        if r2>r1 and r2>header_rows and sum(r1<=r<=r2 for r in active)>1 and any(c1<=c<=c2 for c in independent):issue('MERGED_JUDGEMENT',r1,c1,'跨独立测试项合并步骤、预期或结果')
-    return {'sheet':name,'case_items':count,'issues':issues,'field_mapping':{addr(1,c)[:-1]:role for c,role in labels.items()},'excluded_columns':excluded}
+        if r2<=header_rows or merge in template.get('shared_steps',{}):
+            continue
+        columns=[c for c in labels if c1<=c<=c2]
+        active_rows=[r for r in active if r1<=r<=r2]
+        if not active_rows:
+            continue
+        crosses_fields=c1!=c2 and (len(columns)>1 or any(c in independent for c in columns))
+        crosses_items=len(active_rows)>1 and any(c in independent for c in columns)
+        if crosses_fields or crosses_items:
+            fields_text='、'.join(f'{addr(1,c)[:-1]} {labels[c]}' for c in sorted(columns))
+            groups=template.get('execution_groups',{})
+            environments=[addr(1,s)[:-1] for s,g in groups.items() if set(g.values()).intersection(columns)]
+            if not custom and header_rows==2:
+                environments=sorted({cell(sheet,1,c)[0] for c in columns if c in execution})
+            issue('MERGED_JUDGEMENT',r1,c1,
+                  f'{merge} 锚点 {addr(r1,c1)}，跨独立字段或测试项 {fields_text}，环境组 {environments}，行 {active_rows}')
+    return {'sheet':name,'case_items':count,**scope,'issues':issues,'shared_steps':template.get('shared_steps',{}),'field_mapping':{addr(1,c)[:-1]:role for c,role in labels.items()},'excluded_columns':excluded}
 def review(path,category,mapping=None,mode='design',allow_empty=False,layouts=None,sheet_names=None):
     path=Path(path);before=hashlib.sha256(path.read_bytes()).hexdigest()
     sheets=read_workbook(path);templates=read_workbook(Path(__file__).resolve().parents[1]/'assets/templates'/TEMPLATES[category]);mapping=mapping or {}

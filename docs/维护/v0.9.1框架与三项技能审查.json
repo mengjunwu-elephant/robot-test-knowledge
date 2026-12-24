@@ -1,0 +1,784 @@
+{
+  "date": "2026-12-24",
+  "ref": "v0.9.1",
+  "commit": "84541a5869ccae8e2f7b319270eb07b64ce2b1c0",
+  "scope": "隔离的 Windows 副本。合成输入及仓库纯内存示例。检查 DOCX 内容及 XLSX 结构和直接样式，不含页面渲染、客户端行为、来源项目或设备测试。",
+  "environment": {
+    "python": "3.10.5",
+    "python_docx": "1.2.0"
+  },
+  "checks": {
+    "tracked_files": 227,
+    "local_markdown_targets_scanned": 225,
+    "missing_local_paths": 0,
+    "offline": {
+      "passed": true,
+      "checks": 99,
+      "errors": [],
+      "scope": "static files only; no source project imports, collection, hardware or network"
+    },
+    "sync": {
+      "passed": true,
+      "checks": [
+        "dry run creates no files",
+        "exact commit export and lock hashes",
+        "existing lock refuses overwrite",
+        "existing skill refuses overwrite before writes",
+        "floating branch refused",
+        "skill mirror drift detected",
+        "legacy two-skill commit export",
+        "current commit includes report skill",
+        "formal v0.8.6 commit export",
+        "incomplete report skill refused"
+      ],
+      "scope": "isolated temporary Git repository; no source project changes"
+    },
+    "unittest": {
+      "passed": 93,
+      "by_file": {
+        "test_case_review.py": 23,
+        "test_format_review.py": 22,
+        "test_package.py": 15,
+        "test_report_fill.py": 26,
+        "test_update.py": 3,
+        "test_validation.py": 4
+      }
+    },
+    "simulated_pytest_passed": 6,
+    "simulated_fault_checks_passed": 7,
+    "windows_cmd_paths": [
+      "success",
+      "missing_python"
+    ]
+  },
+  "release": {
+    "github": "https://github.com/mengjunwu-elephant/robot-test-knowledge/releases/tag/v0.9.1",
+    "rebuilt_sha256": {
+      "robot-test-knowledge-0.9.1-Install.cmd": "cc758aeeaabfaad534b382d4a31b50f20f06d132fdb757339e6d3a7bfa88d9ec",
+      "robot-test-knowledge-0.9.1.zip": "b82284a2ccc81017a52183321145e22415995f2ff5a9cf74b5732068d37254ee"
+    },
+    "matches_github_asset_metadata": true,
+    "package_entries": 68,
+    "build_info": {
+      "schema_version": 1,
+      "version": "0.9.1",
+      "channel": "release",
+      "source_revision": "84541a5869ccae8e2f7b319270eb07b64ce2b1c0",
+      "working_tree_dirty": false,
+      "payload_sha256": "78a191b89b506ab9068d1f38ff81ad11efb844687b78e60bfdec942570539acb"
+    },
+    "skill_files": {
+      "testcase-iteration": 32,
+      "pytest-generation": 11,
+      "report-generation": 17
+    }
+  },
+  "docx": {
+    "method": "scripts/test_report_fill.py 的 load_example 或 comparison_plan，清空 pending_items，更新首项及 overall 后调用 run_fill，重读每份 DOCX。以下只保留与结论有关的字段。",
+    "cases": [
+      {
+        "id": "no_reading",
+        "input": {
+          "item": {
+            "data": "本轮未采集到有效数据",
+            "expected": "误差不超过 2 mm",
+            "conclusion": "通过"
+          },
+          "overall": {
+            "summary": "全部通过"
+          }
+        },
+        "observed": {
+          "status": "执行状态：已执行。",
+          "method_expected": "预期结果 / 评定依据：误差不超过 2 mm。",
+          "table_expected": "误差不超过 2 mm",
+          "conclusion": "通过",
+          "summary": "通过 1 项，不通过 0 项。",
+          "summary_row": [
+            "已执行",
+            "通过"
+          ]
+        }
+      },
+      {
+        "id": "without_verdict",
+        "input": {
+          "item": {
+            "data": "本轮未采集到有效数据",
+            "expected": "误差不超过 2 mm"
+          },
+          "overall": {
+            "summary": ""
+          }
+        },
+        "observed": {
+          "status": "执行状态：已执行。",
+          "method_expected": "预期结果 / 评定依据：误差不超过 2 mm。",
+          "table_expected": "误差不超过 2 mm",
+          "conclusion": "待确认",
+          "summary": "未完成结果确认前，汇总表只登记范围和执行状态，不写通过或不通过。",
+          "summary_row": [
+            "已执行",
+            "待确认"
+          ]
+        }
+      },
+      {
+        "id": "declared_executed",
+        "input": {
+          "item": {
+            "data": {
+              "单位": "mm",
+              "读数": []
+            },
+            "expected": "误差不超过 2 mm",
+            "conclusion": "通过",
+            "result": "本轮未采集到有效数据"
+          },
+          "overall": {
+            "summary": "全部通过"
+          }
+        },
+        "observed": {
+          "status": "执行状态：已执行。",
+          "method_expected": "预期结果 / 评定依据：误差不超过 2 mm。",
+          "table_expected": "误差不超过 2 mm",
+          "conclusion": "通过",
+          "summary": "通过 1 项，不通过 0 项。",
+          "summary_row": [
+            "已执行",
+            "通过"
+          ]
+        }
+      },
+      {
+        "id": "criterion_open",
+        "input": {
+          "item": {
+            "data": "1 mm",
+            "expected": "验收阈值待确认",
+            "conclusion": "通过"
+          },
+          "overall": {
+            "summary": "全部通过"
+          }
+        },
+        "observed": {
+          "status": "执行状态：已执行。",
+          "method_expected": "预期结果 / 评定依据：验收阈值待确认。",
+          "table_expected": "验收阈值待确认",
+          "conclusion": "通过",
+          "summary": "通过 1 项，不通过 0 项。",
+          "summary_row": [
+            "已执行",
+            "通过"
+          ]
+        }
+      },
+      {
+        "id": "true_pos",
+        "input": {
+          "item": {
+            "data": "1 mm",
+            "expected": "误差不超过 2 mm",
+            "conclusion": "通过",
+            "result": "误差为 1 mm",
+            "evidence": "A.log"
+          },
+          "overall": {
+            "summary": "全部通过"
+          }
+        },
+        "observed": {
+          "status": "执行状态：已执行。",
+          "method_expected": "预期结果 / 评定依据：误差不超过 2 mm。",
+          "table_expected": "误差不超过 2 mm",
+          "conclusion": "通过",
+          "summary": "通过 1 项，不通过 0 项。",
+          "summary_row": [
+            "已执行",
+            "通过"
+          ]
+        }
+      },
+      {
+        "id": "true_neg",
+        "input": {
+          "item": {
+            "data": "未采集",
+            "expected": "误差不超过 2 mm",
+            "conclusion": "通过"
+          },
+          "overall": {
+            "summary": "全部通过"
+          }
+        },
+        "observed": {
+          "status": "执行状态：未执行。",
+          "method_expected": "预期结果 / 评定依据：误差不超过 2 mm。",
+          "table_expected": "误差不超过 2 mm",
+          "conclusion": "待确认",
+          "summary": "待确认",
+          "summary_row": [
+            "未执行",
+            "待确认"
+          ]
+        }
+      },
+      {
+        "id": "not_run",
+        "input": {
+          "item": {
+            "status": "未执行",
+            "expected": "误差不超过 2 mm",
+            "conclusion": "通过"
+          },
+          "overall": {
+            "summary": "本次专项测试全部通过。"
+          }
+        },
+        "observed": {
+          "status": "执行状态：未执行。",
+          "method_expected": "预期结果 / 评定依据：误差不超过 2 mm。",
+          "table_expected": "误差不超过 2 mm",
+          "conclusion": "待确认",
+          "summary": "本次专项测试全部通过。",
+          "summary_row": [
+            "未执行",
+            "待确认"
+          ]
+        }
+      },
+      {
+        "id": "contradiction",
+        "input": {
+          "item": {
+            "data": "5 mm",
+            "expected": "误差不超过 2 mm",
+            "conclusion": "不通过",
+            "result": "误差超标 3 mm"
+          },
+          "overall": {
+            "summary": "本次专项测试全部通过。"
+          }
+        },
+        "observed": {
+          "status": "执行状态：已执行。",
+          "method_expected": "预期结果 / 评定依据：误差不超过 2 mm。",
+          "table_expected": "误差不超过 2 mm",
+          "conclusion": "不通过",
+          "summary": "本次专项测试全部通过。",
+          "summary_row": [
+            "已执行",
+            "不通过"
+          ]
+        }
+      },
+      {
+        "id": "summary_control",
+        "input": {
+          "item": {
+            "data": "5 mm",
+            "expected": "误差不超过 2 mm",
+            "conclusion": "不通过",
+            "result": "误差超标 3 mm"
+          },
+          "overall": {
+            "summary": "全部通过"
+          }
+        },
+        "observed": {
+          "status": "执行状态：已执行。",
+          "method_expected": "预期结果 / 评定依据：误差不超过 2 mm。",
+          "table_expected": "误差不超过 2 mm",
+          "conclusion": "不通过",
+          "summary": "通过 0 项，不通过 1 项。",
+          "summary_row": [
+            "已执行",
+            "不通过"
+          ]
+        }
+      },
+      {
+        "id": "current_vs_previous",
+        "input": {
+          "item": {
+            "object_data": {
+              "A": {
+                "data": "1 mm"
+              },
+              "B": {
+                "data": "上次测试为 3 mm，本轮未执行"
+              }
+            },
+            "expected": "待确认"
+          },
+          "overall": {
+            "comparison": "A 优于 B",
+            "summary": ""
+          }
+        },
+        "observed": {
+          "status": "执行状态：已执行。",
+          "method_expected": "预期结果 / 评定依据：待确认。",
+          "table_expected": "待确认",
+          "conclusion": "待确认",
+          "summary": "未完成结果确认前，汇总表只登记范围和执行状态，不写通过或不通过。",
+          "summary_row": [
+            "已执行",
+            "待确认"
+          ],
+          "comparison": "A 优于 B。本轮对比对象：A、B。"
+        }
+      },
+      {
+        "id": "incomplete_compare",
+        "input": {
+          "item": {
+            "object_data": {
+              "A": "1 mm",
+              "B": "历史 3 mm"
+            },
+            "expected": "待确认"
+          },
+          "overall": {
+            "comparison": "A 优于 B",
+            "summary": ""
+          }
+        },
+        "observed": {
+          "status": "执行状态：已执行。",
+          "method_expected": "预期结果 / 评定依据：待确认。",
+          "table_expected": "待确认",
+          "conclusion": "待确认",
+          "summary": "未完成结果确认前，汇总表只登记范围和执行状态，不写通过或不通过。",
+          "summary_row": [
+            "已执行",
+            "待确认"
+          ],
+          "comparison": "待确认"
+        }
+      },
+      {
+        "id": "valid_compare",
+        "input": {
+          "item": {
+            "object_data": {
+              "A": "1 mm",
+              "B": "3 mm"
+            },
+            "expected": "待确认"
+          },
+          "overall": {
+            "comparison": "A 优于 B",
+            "summary": ""
+          }
+        },
+        "observed": {
+          "status": "执行状态：已执行。",
+          "method_expected": "预期结果 / 评定依据：待确认。",
+          "table_expected": "待确认",
+          "conclusion": "待确认",
+          "summary": "未完成结果确认前，汇总表只登记范围和执行状态，不写通过或不通过。",
+          "summary_row": [
+            "已执行",
+            "待确认"
+          ],
+          "comparison": "A 优于 B。本轮对比对象：A、B。"
+        }
+      },
+      {
+        "id": "numeric_zero",
+        "input": {
+          "item": {
+            "data": 0,
+            "expected": 0,
+            "conclusion": "通过",
+            "result": "实测 0",
+            "comparison_note": "与预期相符",
+            "evidence": "test.log"
+          },
+          "overall": {
+            "summary": "全部通过"
+          }
+        },
+        "observed": {
+          "status": "执行状态：已执行。",
+          "method_expected": "预期结果 / 评定依据：0。",
+          "table_expected": "待确认",
+          "conclusion": "通过",
+          "summary": "通过 1 项，不通过 0 项。",
+          "summary_row": [
+            "已执行",
+            "通过"
+          ]
+        }
+      },
+      {
+        "id": "numeric_zero_string",
+        "input": {
+          "item": {
+            "data": 0,
+            "expected": "0",
+            "conclusion": "通过",
+            "result": "实测 0",
+            "comparison_note": "与预期相符",
+            "evidence": "test.log"
+          },
+          "overall": {
+            "summary": "全部通过"
+          }
+        },
+        "observed": {
+          "status": "执行状态：已执行。",
+          "method_expected": "预期结果 / 评定依据：0。",
+          "table_expected": "0",
+          "conclusion": "通过",
+          "summary": "通过 1 项，不通过 0 项。",
+          "summary_row": [
+            "已执行",
+            "通过"
+          ]
+        }
+      }
+    ]
+  },
+  "xlsx": {
+    "method": "对三个自带模板各业务页的临时副本只改环境表头和首行设计字段的值，保留原始样式。结构检查选择相应类别和单张表，格式选择 team。",
+    "templates": [
+      {
+        "category": "general",
+        "sheet": "功能模块（复制后改名）",
+        "structure_passed": true,
+        "format_passed": false,
+        "format_issues": {
+          "ALIGN_HORIZONTAL": 16,
+          "BORDER": 64
+        },
+        "unmapped": []
+      },
+      {
+        "category": "general",
+        "sheet": "专项测试",
+        "structure_passed": true,
+        "format_passed": false,
+        "format_issues": {
+          "ALIGN_HORIZONTAL": 16,
+          "BORDER": 64
+        },
+        "unmapped": []
+      },
+      {
+        "category": "firmware",
+        "sheet": "功能模块（接口测试）",
+        "structure_passed": true,
+        "format_passed": false,
+        "format_issues": {
+          "ALIGN_HORIZONTAL": 17,
+          "BORDER": 68
+        },
+        "unmapped": []
+      },
+      {
+        "category": "firmware",
+        "sheet": "通用专项用例",
+        "structure_passed": true,
+        "format_passed": false,
+        "format_issues": {
+          "ALIGN_HORIZONTAL": 16,
+          "BORDER": 64
+        },
+        "unmapped": []
+      },
+      {
+        "category": "firmware",
+        "sheet": "响应时间测试",
+        "structure_passed": true,
+        "format_passed": false,
+        "format_issues": {
+          "UNMAPPED_FIELD": 7,
+          "ALIGN_HORIZONTAL": 2,
+          "BORDER": 36
+        },
+        "unmapped": [
+          "python运行1000次平均响应时间（ms）",
+          "python运行1000次最大最小值（ms）",
+          "python运行1000次中位数值（ms）",
+          "python运行1000次方差",
+          "python丢包率",
+          "python错误率",
+          "python测试截图"
+        ]
+      },
+      {
+        "category": "firmware",
+        "sheet": "老化测试",
+        "structure_passed": true,
+        "format_passed": false,
+        "format_issues": {
+          "UNMAPPED_FIELD": 3,
+          "BORDER": 36,
+          "ALIGN_HORIZONTAL": 6
+        },
+        "unmapped": [
+          "测试项",
+          "老化脚本逻辑",
+          "预期结果／判定标准"
+        ]
+      },
+      {
+        "category": "ros",
+        "sheet": "环境配置",
+        "structure_passed": true,
+        "format_passed": false,
+        "format_issues": {
+          "ALIGN_HORIZONTAL": 16,
+          "BORDER": 64
+        },
+        "unmapped": []
+      },
+      {
+        "category": "ros",
+        "sheet": "Service",
+        "structure_passed": true,
+        "format_passed": false,
+        "format_issues": {
+          "UNMAPPED_FIELD": 3,
+          "ALIGN_HORIZONTAL": 16,
+          "BORDER": 76
+        },
+        "unmapped": [
+          "所属模块",
+          "ROS 接口名称",
+          "消息／服务／动作类型"
+        ]
+      },
+      {
+        "category": "ros",
+        "sheet": "Topic",
+        "structure_passed": true,
+        "format_passed": false,
+        "format_issues": {
+          "UNMAPPED_FIELD": 3,
+          "ALIGN_HORIZONTAL": 16,
+          "BORDER": 76
+        },
+        "unmapped": [
+          "所属模块",
+          "ROS 接口名称",
+          "消息／服务／动作类型"
+        ]
+      },
+      {
+        "category": "ros",
+        "sheet": "Action（按需启用）",
+        "structure_passed": true,
+        "format_passed": false,
+        "format_issues": {
+          "UNMAPPED_FIELD": 3,
+          "ALIGN_HORIZONTAL": 16,
+          "BORDER": 76
+        },
+        "unmapped": [
+          "所属模块",
+          "ROS 接口名称",
+          "消息／服务／动作类型"
+        ]
+      },
+      {
+        "category": "ros",
+        "sheet": "专项测试",
+        "structure_passed": true,
+        "format_passed": false,
+        "format_issues": {
+          "ALIGN_HORIZONTAL": 16,
+          "BORDER": 64
+        },
+        "unmapped": []
+      }
+    ],
+    "structure_cases": [
+      {
+        "id": "valid",
+        "mode": "executed",
+        "cells": {
+          "H3": "出现缺少配置提示",
+          "I3": "Pass"
+        },
+        "merges": [],
+        "formulas_without_cache": [],
+        "cases": 1,
+        "static_checks_passed": true,
+        "scope_complete": true,
+        "issues": []
+      },
+      {
+        "id": "blank",
+        "mode": "executed",
+        "cells": {
+          "I3": "Pass"
+        },
+        "merges": [],
+        "formulas_without_cache": [],
+        "cases": 1,
+        "static_checks_passed": false,
+        "scope_complete": true,
+        "issues": [
+          "PASS_WITHOUT_ACTUAL"
+        ]
+      },
+      {
+        "id": "passpending",
+        "mode": "executed",
+        "cells": {
+          "H3": "待确认",
+          "I3": "Pass"
+        },
+        "merges": [],
+        "formulas_without_cache": [],
+        "cases": 1,
+        "static_checks_passed": true,
+        "scope_complete": true,
+        "issues": []
+      },
+      {
+        "id": "failpending",
+        "mode": "executed",
+        "cells": {
+          "H3": "缺少提示",
+          "I3": "Fail",
+          "K3": "待补充"
+        },
+        "merges": [],
+        "formulas_without_cache": [],
+        "cases": 1,
+        "static_checks_passed": true,
+        "scope_complete": true,
+        "issues": []
+      },
+      {
+        "id": "merge_result",
+        "mode": "executed",
+        "cells": {
+          "H3": "Pass"
+        },
+        "merges": [
+          "H3:I3"
+        ],
+        "formulas_without_cache": [],
+        "cases": 1,
+        "static_checks_passed": true,
+        "scope_complete": true,
+        "issues": []
+      },
+      {
+        "id": "merge_step",
+        "mode": "executed",
+        "cells": {},
+        "merges": [
+          "F3:G3"
+        ],
+        "formulas_without_cache": [],
+        "cases": 1,
+        "static_checks_passed": true,
+        "scope_complete": true,
+        "issues": []
+      },
+      {
+        "id": "merge_environments",
+        "mode": "executed",
+        "cells": {
+          "H3": "Pass"
+        },
+        "merges": [
+          "H3:M3"
+        ],
+        "formulas_without_cache": [],
+        "cases": 1,
+        "static_checks_passed": true,
+        "scope_complete": true,
+        "issues": []
+      },
+      {
+        "id": "merge_rows",
+        "mode": "executed",
+        "cells": {
+          "A4": "CASE-002",
+          "B4": "配置",
+          "C4": "检查日志",
+          "D4": "P1",
+          "E4": "缺少配置",
+          "F4": "查看日志",
+          "G4": "已记录日志"
+        },
+        "merges": [
+          "H3:H4"
+        ],
+        "formulas_without_cache": [],
+        "cases": 2,
+        "static_checks_passed": false,
+        "scope_complete": true,
+        "issues": [
+          "MERGED_JUDGEMENT"
+        ]
+      },
+      {
+        "id": "uncached",
+        "mode": "executed",
+        "cells": {},
+        "merges": [],
+        "formulas_without_cache": [
+          "A4",
+          "F4"
+        ],
+        "cases": 1,
+        "static_checks_passed": true,
+        "scope_complete": true,
+        "issues": []
+      },
+      {
+        "id": "cached_design",
+        "mode": "design",
+        "cells": {},
+        "merges": [],
+        "formulas_without_cache": [
+          "H4"
+        ],
+        "cases": 1,
+        "static_checks_passed": true,
+        "scope_complete": true,
+        "issues": []
+      }
+    ],
+    "structure_notes": "全表均以通用模板功能模块页第3行合法设计为基础。merge_step 的 F3:G3 仅含步骤，合并后预期无独立值。uncached 的 A4、F4 分别使用返回 CASE-002 和 查看日志 的字符串公式。"
+  },
+  "extra_memory_checks": [
+    {
+      "test": "SIM-03",
+      "get_mode_before_and_after": null,
+      "observed": "未触发断言失败"
+    },
+    {
+      "test": "ROS-SIM-03",
+      "get_mode_before_and_after": {
+        "success": false,
+        "error": "NO_READING"
+      },
+      "observed": "未触发断言失败"
+    }
+  ],
+  "isolated_packaging_checks": [
+    {
+      "change": "复制空模板为技能内另一份 DOCX，源与镜像一致",
+      "observed": "100 项完整性检查及 test_archive_and_reproducibility 通过，额外文件进入临时 ZIP。正式重建包中只有一个 DOCX。"
+    },
+    {
+      "change": "内部收集步骤的 team-rules.md 与其发现镜像同步修改，根标准保持不变",
+      "observed": "99 项完整性检查仍通过。干净版本各份内容一致。"
+    },
+    {
+      "change": "同一临时用户根先装 candidate 再装相同提交的同版本 release",
+      "observed": "FileExistsError: installed version changed; refusing overwrite。两包内容指纹相同，渠道不同。"
+    }
+  ]
+}

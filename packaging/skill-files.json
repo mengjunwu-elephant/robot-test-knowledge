@@ -1,0 +1,91 @@
+{
+  "schema_version": 1,
+  "skills": [
+    "testcase-iteration",
+    "pytest-generation",
+    "report-generation"
+  ],
+  "files": [
+    "pytest-generation/SKILL.md",
+    "pytest-generation/agents/openai.yaml",
+    "pytest-generation/references/automation-contract.md",
+    "pytest-generation/references/data-and-evidence.md",
+    "pytest-generation/references/generation-acceptance.md",
+    "pytest-generation/references/in-progress-and-stall.md",
+    "pytest-generation/references/pitfalls/index.md",
+    "pytest-generation/references/project-context.md",
+    "pytest-generation/references/ros-patterns.md",
+    "pytest-generation/references/sdk-patterns.md",
+    "pytest-generation/references/team-rules.md",
+    "report-generation/SKILL.md",
+    "report-generation/agents/openai.yaml",
+    "report-generation/assets/templates/专项测试报告模板_v1.0.docx",
+    "report-generation/internal/test-item-collection/INTERNAL.md",
+    "report-generation/internal/test-item-collection/assets/plan-example.json",
+    "report-generation/internal/test-item-collection/references/collection-method.md",
+    "report-generation/internal/test-item-collection/references/collection-rules.md",
+    "report-generation/internal/test-item-collection/references/generation-acceptance.md",
+    "report-generation/internal/test-item-collection/references/method-writing.md",
+    "report-generation/internal/test-item-collection/scripts/fill_report_plan.py",
+    "report-generation/references/generation-acceptance.md",
+    "report-generation/references/report-rules.md",
+    "report-generation/references/report-structure.md",
+    "report-generation/references/result-writing.md",
+    "report-generation/references/team-rules.md",
+    "report-generation/scripts/build_report_template.py",
+    "testcase-iteration/SKILL.md",
+    "testcase-iteration/agents/openai.yaml",
+    "testcase-iteration/assets/templates/ROS测试用例模板_v1.1.xlsx",
+    "testcase-iteration/assets/templates/固件测试用例模板_v1.1.xlsx",
+    "testcase-iteration/assets/templates/通用软件测试用例模板_v1.1.xlsx",
+    "testcase-iteration/references/cell-format.md",
+    "testcase-iteration/references/confirmation-flow.md",
+    "testcase-iteration/references/conflicts.md",
+    "testcase-iteration/references/examples.md",
+    "testcase-iteration/references/field-layout.md",
+    "testcase-iteration/references/firmware.md",
+    "testcase-iteration/references/general-software.md",
+    "testcase-iteration/references/gripper-v1.4.1-format.json",
+    "testcase-iteration/references/pitfalls/environment-template-review.md",
+    "testcase-iteration/references/pitfalls/example-scope.md",
+    "testcase-iteration/references/pitfalls/field-layout.md",
+    "testcase-iteration/references/pitfalls/index.md",
+    "testcase-iteration/references/pitfalls/merge-final-review.md",
+    "testcase-iteration/references/pitfalls/migration-purpose-review.md",
+    "testcase-iteration/references/pitfalls/review-omission.md",
+    "testcase-iteration/references/pitfalls/tuya-workbook-migration-pit007.md",
+    "testcase-iteration/references/practical-writing.md",
+    "testcase-iteration/references/project-context.md",
+    "testcase-iteration/references/review-completion.md",
+    "testcase-iteration/references/ros.md",
+    "testcase-iteration/references/source-manifest.json",
+    "testcase-iteration/references/standard-extract.md",
+    "testcase-iteration/references/team-format.json",
+    "testcase-iteration/references/team-rules.md",
+    "testcase-iteration/references/workbook-review.md",
+    "testcase-iteration/scripts/review_format.py",
+    "testcase-iteration/scripts/review_workbook.py"
+  ],
+  "template_sha256": {
+    "report-generation/assets/templates/专项测试报告模板_v1.0.docx": "a67570d61e4de7d127c9296c1eb0d85c6e4abb510a07779bd0bca8c442944075",
+    "testcase-iteration/assets/templates/ROS测试用例模板_v1.1.xlsx": "1d246fce14140bcaaa978ae74776b9d1137cc231c0c43e9de8d79689b2b6d7fe",
+    "testcase-iteration/assets/templates/固件测试用例模板_v1.1.xlsx": "aab665a6b315db0eea70d27837e88739bd575cf27e3abcdc3582ac5e3838c99c",
+    "testcase-iteration/assets/templates/通用软件测试用例模板_v1.1.xlsx": "83727d4be6ba85cdb9f70a719da97063dbaa630e7f10947c59d94db9012f00b3"
+  },
+  "rule_copies": {
+    "team-rules.md": [
+      "testcase-iteration/references/team-rules.md",
+      "pytest-generation/references/team-rules.md",
+      "report-generation/references/team-rules.md"
+    ],
+    "testing-contract.md": [
+      "pytest-generation/references/automation-contract.md"
+    ],
+    "report-rules.md": [
+      "report-generation/references/report-rules.md"
+    ],
+    "collection-rules.md": [
+      "report-generation/internal/test-item-collection/references/collection-rules.md"
+    ]
+  }
+}

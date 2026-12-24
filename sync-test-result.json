@@ -7,9 +7,15 @@
     "existing skill refuses overwrite before writes",
     "floating branch refused",
     "skill mirror drift detected",
-    "legacy two-skill commit export",
+    "unknown two-skill snapshot refused",
+    "preflight extra.docx",
+    "preflight extra.xlsx",
+    "preflight run.log",
+    "preflight note.tmp",
+    "preflight missing",
     "current commit includes report skill",
     "formal v0.8.6 commit export",
+    "formal v0.9.1 commit export",
     "incomplete report skill refused"
   ],
   "scope": "isolated temporary Git repository; no source project changes"

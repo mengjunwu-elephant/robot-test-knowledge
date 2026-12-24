@@ -35,7 +35,25 @@ def test_set_mode(memory_device, case):
 @pytest.mark.parametrize("case", [{"id": "SIM-03", "mode": "invalid"}], ids=lambda case: case["id"])
 def test_set_mode_invalid(memory_device, case):
     original = memory_device.get_mode()
-    with pytest.raises(ValueError) as caught:
-        memory_device.set_mode(case["mode"])
-    allure.attach(str(caught.value), "实际异常", allure.attachment_type.TEXT)
-    assert memory_device.get_mode() == original
+    assert original in ("idle", "eco"), "invalid initial mode"
+    primary = None
+    try:
+        with pytest.raises(ValueError, match="^unsupported mode$") as caught:
+            memory_device.set_mode(case["mode"])
+        allure.attach(str(caught.value), "实际异常", allure.attachment_type.TEXT)
+        after = memory_device.get_mode()
+        assert after in ("idle", "eco"), "invalid mode after rejection"
+        assert after == original, "rejection changed mode"
+    except BaseException as error:
+        # pytest.fail (including a missing expected exception) also needs recovery.
+        primary = error
+        raise
+    finally:
+        if primary is not None:
+            try:
+                restored = memory_device.set_mode(original)
+                actual = memory_device.get_mode()
+                allure.attach(json.dumps([original, restored, actual]), "异常后恢复回读")
+                assert restored == {"accepted": True} and actual == original
+            except Exception as recovery:
+                raise primary from recovery

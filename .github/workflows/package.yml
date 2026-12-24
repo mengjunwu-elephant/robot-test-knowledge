@@ -3,7 +3,7 @@ on:
   pull_request:
   push:
     branches: [main]
-    paths: ['standards/**', 'AGENTS.md', 'plugin.json', '.cursor-plugin/**', 'packaging/**', 'skills/**', '.agents/skills/**', 'scripts/**', '.github/workflows/package.yml']
+    paths: ['standards/**', 'AGENTS.md', 'plugin.json', '.cursor-plugin/**', 'packaging/**', 'skills/**', '.agents/skills/**', 'scripts/**', 'examples/simulated-workflow/**', '.github/workflows/package.yml']
   workflow_dispatch:
 permissions:
   contents: read
@@ -20,7 +20,13 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.10'
-      - run: python -m pip install python-docx
+      - run: python -m pip install python-docx pytest allure-pytest
+      - name: Run only the isolated memory examples
+        env:
+          PYTEST_DISABLE_PLUGIN_AUTOLOAD: "1"
+        run: |
+          python -X utf8 -m pytest -c examples/simulated-workflow/pytest.ini --confcutdir=examples/simulated-workflow examples/simulated-workflow -q
+          python -X utf8 examples/simulated-workflow/verify_faults.py
       - run: python -X utf8 scripts/validate_offline.py
       - run: python -X utf8 scripts/test_sync.py
       - run: python -X utf8 -m unittest discover -s scripts -p 'test_*.py'
@@ -36,6 +42,25 @@ jobs:
         with:
           name: robot-test-package-${{ matrix.os }}
           path: dist/${{ github.event_name == 'workflow_dispatch' && 'release' || 'candidate' }}/*
+  compare-candidates:
+    if: github.event_name != 'workflow_dispatch'
+    needs: verify
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: robot-test-package-ubuntu-latest
+          path: linux
+      - uses: actions/download-artifact@v4
+        with:
+          name: robot-test-package-windows-latest
+          path: windows
+      - name: Compare candidate archives without publishing
+        run: |
+          (cd linux && sha256sum -c SHA256SUMS.txt)
+          (cd windows && sha256sum -c SHA256SUMS.txt)
+          cmp linux/SHA256SUMS.txt windows/SHA256SUMS.txt
+          cmp linux/*.zip windows/*.zip
   release:
     if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && github.actor == 'mengjunwu-elephant'
     needs: verify
