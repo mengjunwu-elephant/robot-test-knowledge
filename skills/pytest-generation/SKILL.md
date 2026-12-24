@@ -31,6 +31,8 @@ description: 依据已确认用例和项目源码生成或修改单接口 pytest
 
 先核对邻近单接口测试的断言与恢复是否完整，再借其结构，保留函数名、fixture scope、Allure、日志、marker、skip、ID和原调用顺序。调用、等待、结构断言、业务断言、回读和恢复直接可见，不新增连接或万能Executor/Adapter。
 
+“独立用例”仍使用项目已指定的 fixture。保留注入参数，在当前测试文件内不重定义同名 fixture、不重写被测接口，也不自行增加依赖。用 AST 同时核对 fixture 来源与用例身份。
+
 异常使用已证实类型，raises块外记录exc.value，双臂按当地契约分别捕获。setter先快照原值、try/finally恢复并回读；恢复失败显式暴露，等待有超时。不猜运动姿态或限位。
 
 ## 5. 验证与交付
