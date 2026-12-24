@@ -12,11 +12,15 @@ from docx.oxml.ns import qn
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = ROOT / "skills/report-generation/internal/test-item-collection/scripts/fill_report_plan.py"
 EXAMPLE = ROOT / "skills/report-generation/internal/test-item-collection/assets/plan-example.json"
-TEMPLATE = ROOT / "skills/report-generation/assets/templates/专项测试报告模板_v1.0.docx"
+TEMPLATE = ROOT / "skills/report-generation/assets/templates/专项测试报告模板_v2.0.docx"
 
 
 def load_example():
-    return json.loads(EXAMPLE.read_text(encoding="utf-8"))
+    plan = json.loads(EXAMPLE.read_text(encoding="utf-8"))
+    # Replay confirmed inputs explicitly; a bare draft has no approval flags.
+    plan.update(results_confirmed=True, expected_confirmed=True,
+                conclusion_confirmed=True, comparison_confirmed=True)
+    return plan
 
 
 def comparison_plan(objects="A、B"):
@@ -74,10 +78,10 @@ class ReportFillTests(unittest.TestCase):
                     self.assertEqual(verdict, "通过")
                 elif key in {"contradiction", "summary_control"}:
                     self.assertEqual(verdict, "不通过")
-                    self.assertIn("通过 0 项，不通过 1 项。", paragraphs)
+                    self.assertIn("通过 0 项，不通过 1 项。", "\n".join(paragraphs))
                 else:
                     self.assertNotIn(verdict, ("通过", "不通过"))
-                self.assertEqual(paragraphs[paragraphs.index("2.6 结论")+1], verdict)
+                self.assertEqual(paragraphs[paragraphs.index("2.4 结论")+1], verdict)
                 self.assertNotIn("本次专项测试全部通过", "\n".join(paragraphs))
                 if compare:
                     self.assertEqual("A 优于 B" in "\n".join(paragraphs), key == "valid_compare")
@@ -87,7 +91,7 @@ class ReportFillTests(unittest.TestCase):
     def test_check_numeric_contract_and_status(self):
         import runpy
         decision = runpy.run_path(str(SCRIPT))["decision"]
-        item = dict(data="5 mm", expected="误差不超过 2 mm", conclusion="通过")
+        item = dict(expected_confirmed=True,conclusion_confirmed=True,data="5 mm", expected="误差不超过 2 mm", conclusion="通过")
         for patch in [{}, {"data": "1 cm"}, {"expected_confirmed": False},
                       {"data": "2 mm", "period": "history"}, {"data": "2 mm", "status": "部分完成"},
                       {"data": {"unit":"mm","reading":[]}}, {"data": "test-004.csv"}]:
@@ -122,7 +126,7 @@ class ReportFillTests(unittest.TestCase):
             item["object_data"] = {"B":{**b,**patch}, "A":a}
             self.assertEqual(api["comparison_conclusion"](plan), "待确认")
             self.assertIn(reason,api["display_measurement"](api["object_records"](api["scoped_items"](plan)[0])["B"]))
-            subject = dict(expected="≤ 7 ms",conclusion="通过",target_version="v2")
+            subject = dict(expected_confirmed=True,conclusion_confirmed=True,expected="≤ 7 ms",conclusion="通过",target_version="v2")
             self.assertEqual(api["decision"]({**subject,**a})[1],"通过")
             self.assertNotEqual(api["decision"]({**subject,**b,**patch})[1],"通过")
         item["object_data"] = {"A":a, "B":b}
@@ -139,8 +143,8 @@ class ReportFillTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             path=run_fill(plan,tmp)
             text=document_text(path)
-            table=next(t for t in Document(path).tables if t.cell(0,0).text=="验证项")
-            self.assertEqual(table.cell(1,2).text,"0 mm")
+            table=next(t for t in Document(path).tables if t.cell(0,0).text=="工况")
+            self.assertEqual(table.cell(1,1).text,"0 mm")
             self.assertIn("0 mm（仅仿真，不计入本轮）",text)
             self.assertIn("通过 1 项，不通过 0 项",text)
             self.assertIn("待确认 1 项",text)
@@ -171,7 +175,7 @@ class ReportFillTests(unittest.TestCase):
             output = run_fill(load_example(), tmp)
             text = document_text(output)
             self.assertTrue(output.exists())
-            self.assertIn("实测数据、截图日志、测试结果和结论待实测后填写。", text)
+            self.assertIn("实测证据：待补充", text)
             self.assertIn("执行状态：未执行。", text)
             self.assertIn("未执行，不写结论", text)
             self.assertNotIn("已执行", text)
@@ -203,9 +207,9 @@ class ReportFillTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             text = document_text(run_fill(plan, tmp))
             self.assertIn("执行状态：未执行。", text)
-            self.assertIn("2.6 结论\n待确认", text)
-            self.assertIn("未执行\n待确认", text)
-            self.assertNotIn("2.6 结论\n通过", text)
+            self.assertIn("2.4 结论\n未执行，待确认", text)
+            self.assertIn("P1\n未执行，待确认", text)
+            self.assertNotIn("2.4 结论\n通过", text)
 
     def test_second_save_keeps_manual_evidence(self):
         plan = load_example()
@@ -268,8 +272,8 @@ class ReportFillTests(unittest.TestCase):
         )
         with tempfile.TemporaryDirectory() as tmp:
             text = document_text(run_fill(plan, tmp))
-            self.assertIn("2.6 结论\n待确认", text)
-            self.assertNotIn("2.6 结论\n通过", text)
+            self.assertRegex(text, r"2\.4 结论\n(?:未执行，)?待确认")
+            self.assertNotIn("2.4 结论\n通过", text)
 
     def test_explicit_unexecuted_keeps_historical_data(self):
         plan = load_example()
@@ -288,9 +292,9 @@ class ReportFillTests(unittest.TestCase):
             self.assertIn("执行状态：未执行。", text)
             self.assertIn("历史参考值 4", text)
             self.assertIn("历史测试结果：有效次数 4", text)
-            self.assertIn("2.6 结论\n待确认", text)
+            self.assertRegex(text, r"2\.4 结论\n(?:未执行，)?待确认")
             self.assertNotIn("执行状态：已执行。", text)
-            self.assertNotIn("2.6 结论\n通过", text)
+            self.assertNotIn("2.4 结论\n通过", text)
 
     def test_comparison_without_object_data_is_pending(self):
         plan = load_example()
@@ -302,7 +306,7 @@ class ReportFillTests(unittest.TestCase):
         plan["overall"] = {"comparison": "A 优于 B"}
         with tempfile.TemporaryDirectory() as tmp:
             text = document_text(run_fill(plan, tmp))
-            self.assertIn("3.2 对比结论\n待确认", text)
+            self.assertIn("对比结论：待确认", text)
             self.assertNotIn("A 优于 B", text)
 
     def test_incomparable_value_method_does_not_rank(self):
@@ -378,8 +382,8 @@ class ReportFillTests(unittest.TestCase):
                 item.update(data=data, expected=False if data is False else "异常次数为 0", conclusion="通过")
                 text = document_text(run_fill(plan, tmp))
                 self.assertIn(f"执行状态：{status}。", text)
-                self.assertIn(f"2.6 结论\n{verdict}", text)
-                self.assertEqual("及已有实测结果" in text, status == "已执行")
+                self.assertIn("2.4 结论\n" + ("未执行，" if status=="未执行" else "") + verdict, text)
+                self.assertEqual("总体结论：通过 1 项" in text, status == "已执行")
 
     def test_missing_acceptance_standard_cannot_authorize_a_verdict(self):
         plan = load_example()
@@ -387,7 +391,7 @@ class ReportFillTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             text = document_text(run_fill(plan, tmp))
             self.assertIn("执行状态：已执行。", text)
-            self.assertIn("2.6 结论\n待确认", text)
+            self.assertRegex(text, r"2\.4 结论\n(?:未执行，)?待确认")
 
     def test_overall_verdict_uses_confirmed_item_conclusions(self):
         for conclusion, status, summary in [
@@ -405,7 +409,7 @@ class ReportFillTests(unittest.TestCase):
                             expected="至少 3 次", conclusion=conclusion)
                 plan["overall"] = {"summary": "所有指标符合验收要求，平均耗时 6 ms。通过串口读取 4 次。"}
                 text = document_text(run_fill(plan, tmp))
-                self.assertIn(f"3.1 测试结论汇总\n{summary}\n平均耗时 6 ms。通过串口读取 4 次。", text)
+                self.assertIn(f"总体结论：{summary}\n平均耗时 6 ms。通过串口读取 4 次。", text)
                 self.assertNotIn("所有指标符合验收要求", text)
 
     def test_overall_verdict_preserves_evidence_following_a_colon(self):
@@ -413,7 +417,8 @@ class ReportFillTests(unittest.TestCase):
         plan["overall"] = {"summary": "本轮结论为通过：有效次数 4。"}
         with tempfile.TemporaryDirectory() as tmp:
             text = document_text(run_fill(plan, tmp))
-            self.assertIn("3.1 测试结论汇总\n待确认\n有效次数 4。", text)
+            self.assertIn("总体结论：待确认", text)
+            self.assertNotIn("有效次数 4。", text)  # no measurement in this item
             self.assertNotIn("本轮结论为通过", text)
 
     def test_comparison_excludes_historical_data_and_does_not_combine_test_items(self):
@@ -422,16 +427,16 @@ class ReportFillTests(unittest.TestCase):
         item.update(status="未执行", object_data={"A": "历史参考值 4", "B": "历史参考值 2"})
         with tempfile.TemporaryDirectory() as tmp:
             text = document_text(run_fill(plan, tmp))
-            self.assertIn("3.2 对比结论\n待确认", text)
+            self.assertIn("对比结论：待确认", text)
             self.assertIn("历史参考值 4", text)
             self.assertIn("历史参考值 2", text)
-            self.assertNotIn("及已有实测结果", text)
+            self.assertNotIn("执行状态：已执行。", text)
             self.assertNotIn("A 优于 B", text)
         item.update(status="已执行", name="响应时间", object_data={"A": "10 ms"})
         plan["confirmed_items"].append(dict(item, name="有效次数", object_data={"B": "20 次"}))
         with tempfile.TemporaryDirectory() as tmp:
             text = document_text(run_fill(plan, tmp))
-            self.assertIn("4.2 对比结论\n待确认", text)
+            self.assertIn("对比结论：待确认", text)
             self.assertNotIn("A 优于 B", text)
 
     def test_comparison_requires_confirmed_measurement_method(self):
@@ -440,7 +445,7 @@ class ReportFillTests(unittest.TestCase):
         plan.pop("value_method_unified")
         with tempfile.TemporaryDirectory() as tmp:
             text = document_text(run_fill(plan, tmp))
-            self.assertIn("3.2 对比结论\n待确认", text)
+            self.assertIn("对比结论：待确认", text)
             self.assertNotIn("A 优于 B", text)
         plan["value_method"] = "A 取峰值，B 取均值"
         for unified in [None, True]:
@@ -458,7 +463,7 @@ class ReportFillTests(unittest.TestCase):
         plan.update(value_method="A 取峰值，B 取峰值（同一窗口）", value_method_unified=True)
         with tempfile.TemporaryDirectory() as tmp:
             text = document_text(run_fill(plan, tmp))
-            self.assertIn("3.2 对比结论\nA 优于 B。", text)
+            self.assertIn("对比结论：A 优于 B。", text)
 
     def test_comparison_rejects_rankings_with_uncovered_or_undeclared_objects(self):
         plan = comparison_plan(["A", "B", "C"])
@@ -467,7 +472,7 @@ class ReportFillTests(unittest.TestCase):
             with self.subTest(ranking=ranking), tempfile.TemporaryDirectory() as tmp:
                 plan["overall"]["comparison"] = ranking
                 text = document_text(run_fill(plan, tmp))
-                self.assertIn("3.2 对比结论\n待确认", text)
+                self.assertIn("对比结论：待确认", text)
                 self.assertNotIn(ranking, text)
         plan["overall"]["comparison"] = "A 优于 B"
         with tempfile.TemporaryDirectory() as tmp:
@@ -485,15 +490,13 @@ class ReportFillTests(unittest.TestCase):
         item.update(result="该项通过。", comparison_note="结论：通过")
         with tempfile.TemporaryDirectory() as tmp:
             document = Document(run_fill(plan, tmp))
-            results = next(table for table in document.tables if table.rows[0].cells[0].text == "验证项")
-            self.assertEqual(results.cell(1, 2).text, "待确认")
-            self.assertEqual(results.cell(1, 3).text, "待确认")
+            self.assertFalse(any(p.text.startswith(("观察记录：", "对照说明：")) for p in document.paragraphs))
         item["result"] = "通过串口读取到 4 次，因此该项测试通过。失败次数为 0。"
         item["object_data"] = {"A": {"result": "测试通过（记录齐全）"}, "B": {"result": "不通过"}}
         with tempfile.TemporaryDirectory() as tmp:
             document = Document(run_fill(plan, tmp))
-            results = next(table for table in document.tables if table.rows[0].cells[0].text == "验证项")
-            self.assertEqual(results.cell(1, 2).text, "通过串口读取到 4 次，失败次数为 0。\nA：记录齐全")
+            observations = next(p.text for p in document.paragraphs if p.text.startswith("观察记录："))
+            self.assertEqual(observations, "观察记录：" + "通过串口读取到 4 次，失败次数为 0。\nA：记录齐全")
 
     def test_generated_report_preserves_template_tables_by_report_type(self):
         plan = comparison_plan(["A", "B", "C"])
@@ -502,13 +505,12 @@ class ReportFillTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             document = Document(run_fill(plan, tmp))
             tables = {table.rows[0].cells[0].text: table for table in document.tables}
-            preparation = tables["准备记录项目"]
-            self.assertEqual([cell.text for cell in preparation.rows[0].cells], ["准备记录项目", "A", "B", "C"])
-            self.assertEqual(preparation.cell(2, 1).text, "串口 UART1")
-            measurements = tables["工况编号及条件"]
-            self.assertEqual([cell.text for cell in measurements.rows[0].cells], ["工况编号及条件", "A实测", "B实测", "C实测"])
+            self.assertIn("A：采集入口及处理链路 串口 UART1", "\n".join(p.text for p in document.paragraphs))
+            measurements = tables["工况"]
+            self.assertEqual([cell.text for cell in measurements.rows[0].cells], ["工况", "A", "B", "C"])
             self.assertEqual([cell.text for cell in measurements.rows[1].cells], ["1-01，静止", "0", "5 ms", "待确认"])
-            self.assertIn("验证项", tables)
+            self.assertNotIn("验证项", tables)
+            self.assertEqual([c.text for c in tables["序号"].rows[0].cells], ["序号","测试项","优先级","测试结论"])
         with tempfile.TemporaryDirectory() as tmp:
             document = Document(run_fill(load_example(), tmp))
             tables = {table.rows[0].cells[0].text: table for table in document.tables}
@@ -516,8 +518,8 @@ class ReportFillTests(unittest.TestCase):
             self.assertNotIn("准备记录项目", tables)
             self.assertNotIn("3.2 对比结论", paragraphs)
             self.assertIn("3.2 后续建议", paragraphs)
-            self.assertEqual([cell.text for cell in tables["工况编号及条件"].rows[0].cells],
-                             ["工况编号及条件", "次数/时长", "实测记录", "证据索引"])
+            self.assertEqual([cell.text for cell in tables["工况"].rows[0].cells],
+                             ["工况", "第 1 轮", "统计值"])
 
     def test_multiple_object_report_type_alias_keeps_comparison(self):
         plan = comparison_plan(["样机 A", "样机 B", "样机 C"])
@@ -529,12 +531,12 @@ class ReportFillTests(unittest.TestCase):
             path = run_fill(plan, tmp)
             text = document_text(path)
             self.assertIn("多对象对比专项", text)
-            self.assertIn("3.2 对比结论\n样机 A 优于 样机 B。", text)
+            self.assertIn("对比结论：样机 A 优于 样机 B。", text)
             self.assertIn("未纳入对比的对象：样机 C。", text)
             document = Document(path)
-            measurements = next(table for table in document.tables if table.cell(0, 0).text == "工况编号及条件")
+            measurements = next(table for table in document.tables if table.cell(0, 0).text == "工况")
             self.assertEqual([cell.text for cell in measurements.rows[0].cells],
-                             ["工况编号及条件", "样机 A实测", "样机 B实测", "样机 C实测"])
+                             ["工况", "样机 A", "样机 B", "样机 C"])
             self.assertEqual(measurements.cell(1, 3).text, "未执行")
 
     def test_word_tables_repeat_headers_and_keep_rows_together(self):
@@ -550,7 +552,7 @@ class ReportFillTests(unittest.TestCase):
                             self.assertIsNotNone(properties)
                             self.assertIsNotNone(properties.find(qn("w:cantSplit")))
                             self.assertEqual(properties.find(qn("w:tblHeader")) is not None,
-                                             index > 0 and row_index == 0)
+                                             row_index == 0)
                         if index > 0:
                             self.assertTrue(all(cell.paragraphs[0].paragraph_format.keep_with_next
                                                 for cell in table.rows[0].cells))

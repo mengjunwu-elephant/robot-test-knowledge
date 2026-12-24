@@ -1,0 +1,77 @@
+{
+  "module": "示例模块",
+  "special_name": "性能对比",
+  "report_type": "多产品对比专项",
+  "objects": [
+    "对象 A",
+    "对象 B",
+    "对象 C"
+  ],
+  "value_method_unified": false,
+  "overview": {
+    "scope": "共同工况与独立最高档分测。",
+    "environment": {
+      "对比条件": "共同模式统一设备、场景及采集窗口"
+    }
+  },
+  "confirmed_items": [
+    {
+      "name": "示例测试项",
+      "purpose": "验证示例能力是否可观察、可记录。",
+      "metrics": "有效次数、异常次数",
+      "priority": "P1",
+      "preconditions": "模块已按说明就绪。",
+      "window": "单次操作完成后的记录窗口。",
+      "steps": [
+        "按确认条件执行一次操作。",
+        "记录输出和异常。"
+      ],
+      "expected": "待确认",
+      "record": "有效次数、异常次数、证据索引",
+      "period": "current",
+      "data": null,
+      "evidence": "待确认",
+      "conditions": [
+        {
+          "condition": "共同模式",
+          "group": "C",
+          "rounds": [
+            {
+              "round": 1,
+              "object_data": {
+                "对象 A": {
+                  "data": null
+                },
+                "对象 B": {
+                  "data": null
+                },
+                "对象 C": {
+                  "data": null
+                }
+              }
+            },
+            {
+              "round": 2,
+              "object_data": {
+                "对象 A": {
+                  "data": null
+                },
+                "对象 B": {
+                  "data": null
+                },
+                "对象 C": {
+                  "data": null
+                }
+              }
+            }
+          ]
+        },
+        {
+          "condition": "各自最高档",
+          "group": "H",
+          "comparable": false
+        }
+      ]
+    }
+  ]
+}

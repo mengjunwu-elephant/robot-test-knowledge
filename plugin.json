@@ -1,8 +1,8 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "robot-test-knowledge",
-  "version": "0.9.2",
-  "description": "机器人测试：按授权范围审查用例；编写前确认测试点和环境行为；依据已确认用例生成单接口pytest；通过专项报告技能收集测试项、编写方法并总结结果。",
+  "version": "0.9.3",
+  "description": "大象机器人测试技能包。专项测试用例、性能验证、选型对比及飞书专项报告使用 report-generation。Excel 用例编写或审查使用 testcase-iteration。明确生成自动化时使用 pytest-generation。",
   "repository": "https://github.com/mengjunwu-elephant/robot-test-knowledge",
   "extensions": {
     "com.openai": {
@@ -14,7 +14,7 @@
         "defaultPrompt": [
           "按已授权范围直接审查现有用例；编写前先评审测试点，明确每种环境的操作对象、预期动作和禁止副作用，交付前检查最终文件。",
           "依据已确认用例生成单接口 pytest 测试。",
-          "使用专项报告技能收集并确认测试项，编写测试方法，再根据测试数据总结结果和结论。"
+          "使用专项报告技能编写专项测试用例。先确认测试项并估算工作量，再写测试方法，确认实测结果和结论后按四段式 Word 模板交付。"
         ]
       }
     }
