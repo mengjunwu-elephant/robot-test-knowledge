@@ -6,7 +6,11 @@
     "existing lock refuses overwrite",
     "existing skill refuses overwrite before writes",
     "floating branch refused",
-    "skill mirror drift detected"
+    "skill mirror drift detected",
+    "legacy two-skill commit export",
+    "current commit includes report skill",
+    "formal v0.8.6 commit export",
+    "incomplete report skill refused"
   ],
   "scope": "isolated temporary Git repository; no source project changes"
 }

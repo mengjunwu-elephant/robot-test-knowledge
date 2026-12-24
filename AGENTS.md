@@ -8,7 +8,8 @@
 
 - 用例编写、迭代或审查：读取[testcase-iteration](skills/testcase-iteration/SKILL.md)。完整审查须分别完成结构、格式、内容和视觉检查，并如实说明范围；团队格式不依赖夹爪名称。
 - 自动化生成或维护：读取[pytest-generation](skills/pytest-generation/SKILL.md)，不因用例任务自动触发。
-- 同步、安装、发布：按仓库维护规则、[贡献流程](CONTRIBUTING.md)和相应脚本；两项技能以外不新增独立规划。
+- 专项测试：读取[report-generation](skills/report-generation/SKILL.md)。先收集并确认测试项，再写测试方法；有数据后先总结结果和结论，确认后写入报告。不单独使用 test-item-collection。
+- 同步、安装、发布：按仓库维护规则、[贡献流程](CONTRIBUTING.md)和相应脚本。
 
 ## 授权与记录
 

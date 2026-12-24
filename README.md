@@ -1,12 +1,13 @@
 # 大象机器人测试知识库
 
-供测试团队维护公共测试规则、项目差异知识和两项共享技能，支持用例审查、用例编写迭代及单接口 pytest 生成维护。
+供测试团队维护公共测试规则、项目差异知识和三项共享技能，支持用例审查、用例编写迭代、单接口 pytest 生成维护及专项测试报告编写。
 
 ## 先选任务
 
 - **审查已有用例**：使用 `testcase-iteration`，提供工作簿、Sheet 范围和可信资料。默认检查结构、格式、内容、视觉四项；报告实际范围与未验证项，不修改原件。
 - **编写或迭代用例**：使用 `testcase-iteration`，先确认 Sheet 范围，再评审测试点和完整方案，确认后生成副本。保留模板、字段、编号、公式与历史记录。
 - **生成或维护自动化**：使用 `pytest-generation`，提供已确认用例、接口契约和目标项目路径。复用现有 Fixtures、参数化、Allure 及恢复逻辑，区分生成、静态检查和执行授权。
+- **开展专项测试并编写报告**：使用 `report-generation`，提供模块名称、需求或规格，以及后续测试数据。先收集并确认测试项，再写测试方法；有数据后先总结结果和结论，确认后写入报告。不单独使用 test-item-collection。对比总报告和版本测试总结报告不使用该模板。
 
 资料至少包括产品/模块、完整软件或固件/SDK 版本、实际文件位置及预期依据。源码只能说明当前实现，不能独自证明业务预期正确；缺少接口、返回值、状态时序或恢复依据时明确待确认。
 
@@ -39,11 +40,15 @@
 
 > 使用 pytest-generation，依据已确认用例维护 xxx 接口测试，先读当前规则、Fixtures、数据加载和真实接口契约，输出差异及恢复逻辑，只做静态检查。
 
+报告示例：
+
+> 使用 report-generation，做 xxx 模块专项测试。先列出测试项、目的和关注指标供确认，再写测试方法。有测试数据后，先总结结果和结论，确认后写入报告。
+
 已授权范围不重复确认。新方案按项目规则收敛并确认；用例编写授权不等于自动化或设备执行授权。
 
 ## 能力与验证边界
 
-两项技能由助手结合当前项目资料使用，需要可信的需求、接口契约和人工评审。用例支持通用软件、固件与 Python 库、ROS 三类模板，并保留批准的项目字段与结构。具体写法、状态场景及检查流程由对应技能文档维护。
+三项技能由助手结合当前项目资料使用，需要可信的需求、接口契约和人工评审。用例支持通用软件、固件与 Python 库、ROS 三类模板，并保留批准的项目字段与结构。专项报告技能覆盖测试项收集、测试方法编写和按数据总结结果，使用统一明细模板，支持单对象专项和多产品对比专项。具体写法、状态场景及检查流程由对应技能文档维护。
 
 结构、格式和语法检查不能替代内容、视觉或业务验收。模拟验证、客户端加载和真实设备验证分别记录；实际验证范围及待补资料见[能力说明](docs/使用/使用维护与能力说明.md)。
 
@@ -51,8 +56,8 @@
 
 ## 文档入口
 
-- 使用：[团队使用步骤](docs/使用/团队使用步骤.md)、[用例编写操作](docs/使用/用例编写技能使用.md)、[能力说明](docs/使用/使用维护与能力说明.md)。
-- 规则：[团队公共底线](standards/team-rules.md)、[用例技能](skills/testcase-iteration/SKILL.md)、[自动化技能](skills/pytest-generation/SKILL.md)。
+- 使用：[团队使用步骤](docs/使用/团队使用步骤.md)、[用例编写操作](docs/使用/用例编写技能使用.md)、[专项报告操作](docs/使用/专项测试报告技能使用.md)、[能力说明](docs/使用/使用维护与能力说明.md)。
+- 规则：[团队公共底线](standards/team-rules.md)、[测试项收集规则](standards/collection-rules.md)、[专项报告规则](standards/report-rules.md)、[用例技能](skills/testcase-iteration/SKILL.md)、[自动化技能](skills/pytest-generation/SKILL.md)、[报告技能](skills/report-generation/SKILL.md)。
 - 接入：[AGENTS 片段](templates/项目接入-AGENTS片段.md)、[项目固定提交同步](standards/git-sync.md)。
 - 维护：[贡献流程](CONTRIBUTING.md)、[仓库维护规则](standards/repository-maintenance.md)、[技能包迭代](docs/维护/技能包迭代维护.md)。
 - 项目接续：[方案总文档](docs/方案总文档.md)、[唯一交接](docs/项目交接文档.md)。
@@ -60,11 +65,12 @@
 
 ## 目录与维护
 
-`skills/` 是两项技能的唯一维护源，`.agents/skills/` 是同内容发现镜像；`.cursor-plugin/` 引用原技能。`standards/` 保存公共及维护规则，`templates/` 保存接入与记录模板，`projects/` 只保留来源/差异索引，真实 SDK 和现场配置留在原项目。`docs/` 分使用、维护及验收资料，`examples/` 是有适用边界的演示。
+`skills/` 是三项公开技能的唯一维护源，`.agents/skills/` 是同内容发现镜像；`.cursor-plugin/` 引用原技能。`report-generation/internal/test-item-collection` 只作为报告技能内部步骤。`standards/` 保存公共及维护规则，`templates/` 保存接入与记录模板，`projects/` 只保留来源/差异索引，真实 SDK、现场配置和具体项目实测报告留在原项目。`docs/` 分使用、维护及验收资料，`examples/` 是有适用边界的演示。
 
 修改后同步相关镜像与规则副本，在仓库根运行：
 
 ```powershell
+python -m pip install python-docx
 python -X utf8 scripts/validate_offline.py
 python -X utf8 scripts/test_sync.py
 python -X utf8 -m unittest discover -s scripts -p 'test_*.py'
