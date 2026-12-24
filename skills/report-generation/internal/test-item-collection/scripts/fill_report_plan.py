@@ -154,6 +154,17 @@ def add_heading_styled(doc, text, level):
     return heading
 
 
+def set_table_pagination(table, *, repeat_header=False):
+    xml_element = docx()["OxmlElement"]
+    for row in table.rows:
+        row._tr.get_or_add_trPr().append(xml_element("w:cantSplit"))
+    if repeat_header:
+        header = table.rows[0]
+        header._tr.get_or_add_trPr().append(xml_element("w:tblHeader"))
+        for cell in header.cells:
+            cell.paragraphs[0].paragraph_format.keep_with_next = True
+
+
 def add_table(doc, headers, rows):
     api = docx()
     table = doc.add_table(rows=1 + len(rows), cols=len(headers))
@@ -173,6 +184,7 @@ def add_table(doc, headers, rows):
         for c, value in enumerate(row):
             fill = PLACEHOLDER_FILL if str(value).startswith("【") else None
             set_cell_text(table.rows[r].cells[c], value, size=10.5, fill=fill)
+    set_table_pagination(table, repeat_header=True)
     doc.add_paragraph()
     return table
 
@@ -187,6 +199,7 @@ def add_kv_table(doc, pairs):
         set_cell_text(table.rows[i].cells[1], value, size=10.5, fill=fill)
         table.rows[i].cells[0].width = api["Cm"](4.2)
         table.rows[i].cells[1].width = api["Cm"](12.3)
+    set_table_pagination(table)
     doc.add_paragraph()
     return table
 
@@ -301,7 +314,7 @@ def resolved_overall_summary(plan, items):
 
 
 def is_comparison_report(plan):
-    return (plan.get("report_type") or "").startswith("多产品")
+    return (plan.get("report_type") or "").strip().startswith(("多产品", "多对象对比"))
 
 
 def parse_objects(plan):

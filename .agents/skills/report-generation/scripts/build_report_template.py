@@ -80,6 +80,16 @@ def add_heading_styled(doc, text, level):
     return add_paragraph(doc, text, size=size, bold=True, space_before=14, space_after=8, color=NAVY)
 
 
+def set_table_pagination(table, *, repeat_header=False):
+    for row in table.rows:
+        row._tr.get_or_add_trPr().append(OxmlElement("w:cantSplit"))
+    if repeat_header:
+        header = table.rows[0]
+        header._tr.get_or_add_trPr().append(OxmlElement("w:tblHeader"))
+        for cell in header.cells:
+            cell.paragraphs[0].paragraph_format.keep_with_next = True
+
+
 def add_table(doc, headers, rows, col_widths=None):
     table = doc.add_table(rows=1 + len(rows), cols=len(headers))
     table.alignment = WD_TABLE_ALIGNMENT.CENTER
@@ -94,6 +104,7 @@ def add_table(doc, headers, rows, col_widths=None):
         for row in table.rows:
             for i, width in enumerate(col_widths):
                 row.cells[i].width = Cm(width)
+    set_table_pagination(table, repeat_header=True)
     doc.add_paragraph()
     return table
 
@@ -107,6 +118,7 @@ def add_kv_table(doc, pairs):
         set_cell_text(table.rows[i].cells[1], value, size=10.5, fill=fill)
         table.rows[i].cells[0].width = Cm(4.2)
         table.rows[i].cells[1].width = Cm(12.3)
+    set_table_pagination(table)
     doc.add_paragraph()
     return table
 

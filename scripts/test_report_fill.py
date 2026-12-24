@@ -7,10 +7,12 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from docx import Document
+from docx.oxml.ns import qn
 
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = ROOT / "skills/report-generation/internal/test-item-collection/scripts/fill_report_plan.py"
 EXAMPLE = ROOT / "skills/report-generation/internal/test-item-collection/assets/plan-example.json"
+TEMPLATE = ROOT / "skills/report-generation/assets/templates/专项测试报告模板_v1.0.docx"
 
 
 def load_example():
@@ -408,6 +410,41 @@ class ReportFillTests(unittest.TestCase):
             self.assertIn("3.2 后续建议", paragraphs)
             self.assertEqual([cell.text for cell in tables["工况编号及条件"].rows[0].cells],
                              ["工况编号及条件", "次数/时长", "实测记录", "证据索引"])
+
+    def test_multiple_object_report_type_alias_keeps_comparison(self):
+        plan = comparison_plan(["样机 A", "样机 B", "样机 C"])
+        plan["report_type"] = "多对象对比专项"
+        plan["confirmed_items"][0]["object_data"] = {"样机 A": "3 mm", "样机 B": "8 mm", "样机 C": "未执行"}
+        plan["overall"]["comparison"] = "样机 A 优于 样机 B"
+        with tempfile.TemporaryDirectory() as tmp:
+            path = run_fill(plan, tmp)
+            text = document_text(path)
+            self.assertIn("多对象对比专项", text)
+            self.assertIn("3.2 对比结论\n样机 A 优于 样机 B。", text)
+            self.assertIn("未纳入对比的对象：样机 C。", text)
+            document = Document(path)
+            measurements = next(table for table in document.tables if table.cell(0, 0).text == "工况编号及条件")
+            self.assertEqual([cell.text for cell in measurements.rows[0].cells],
+                             ["工况编号及条件", "样机 A实测", "样机 B实测", "样机 C实测"])
+            self.assertEqual(measurements.cell(1, 3).text, "未执行")
+
+    def test_word_tables_repeat_headers_and_keep_rows_together(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            report = run_fill(comparison_plan(), tmp)
+            for path in (report, TEMPLATE):
+                with self.subTest(path=path):
+                    tables = Document(path).tables
+                    self.assertGreater(len(tables), 1)
+                    for index, table in enumerate(tables):
+                        for row_index, row in enumerate(table.rows):
+                            properties = row._tr.trPr
+                            self.assertIsNotNone(properties)
+                            self.assertIsNotNone(properties.find(qn("w:cantSplit")))
+                            self.assertEqual(properties.find(qn("w:tblHeader")) is not None,
+                                             index > 0 and row_index == 0)
+                        if index > 0:
+                            self.assertTrue(all(cell.paragraphs[0].paragraph_format.keep_with_next
+                                                for cell in table.rows[0].cells))
 
     def test_concurrent_saves_create_independent_files(self):
         with tempfile.TemporaryDirectory() as tmp:
