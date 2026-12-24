@@ -2,7 +2,7 @@
 
 本目录保留原 `test-item-collection` 技能材料，只供 `report-generation` 调用。不得作为独立技能入口使用。
 
-流程见：
+遵循报告入口的[团队公共规则](../../references/team-rules.md)。
 
 - [收集规则](references/collection-rules.md)
 - [收集方法](references/collection-method.md)

@@ -149,6 +149,77 @@ class PackageTests(unittest.TestCase):
         self.assertEqual(identity['channel'],'candidate');self.assertEqual(len(identity['payload_sha256']),64)
         archive=build(self.root/'candidate');self.assertIn('-candidate-',archive.name)
         released=build(self.root/'release',channel='release');self.assertNotIn('-candidate-',released.name)
+    def release_package(self):
+        archive=build(self.root/'official',channel='release')
+        with zipfile.ZipFile(archive) as z:z.extractall(self.root/'release')
+        return self.root/'release/robot-test-knowledge'
+
+    def test_preview_only_without_isolation(self):
+        from unittest.mock import patch
+        with patch.object(Path,'home',return_value=self.home):
+            for root in (None,self.home):
+                info=installer.install(self.package,root,True)
+                self.assertFalse(info['applied'] or info['registered'])
+                self.assertIn('--user-root',info['next'])
+                self.assertFalse(self.home.exists())
+
+    def test_both_orders_keep_release_registration(self):
+        release=self.release_package()
+        for first in (True,False):
+            home=self.home/str(first)
+            if first:trial=installer.install(self.package,home,True)
+            official=installer.install(release,home,True)
+            before=Path(official['marketplace']).read_bytes()
+            trial=installer.install(self.package,home,True)
+            self.assertTrue(trial['applied'] and not trial['registered'])
+            self.assertNotEqual(trial['plugin_path'],official['plugin_path'])
+            self.assertEqual(Path(official['marketplace']).read_bytes(),before)
+            for item,channel in [(trial,'candidate'),(official,'release')]:
+                self.assertEqual(json.loads((Path(item['plugin_path'])/'build-info.json').read_bytes())['channel'],channel)
+
+    def test_two_candidate_fingerprints(self):
+        import shutil
+        from unittest.mock import patch
+        first=installer.install(self.package,self.home,True)
+        root=self.root/'copy'
+        for folder in ('skills','.agents/skills','packaging'):
+            shutil.copytree(ROOT/folder,root/folder)
+        shutil.copyfile(ROOT/'plugin.json',root/'plugin.json')
+        doc=root/'packaging/INSTALL.md'
+        doc.write_bytes(doc.read_bytes()+b'\ntrial')
+        with patch('build_package.ROOT',root):
+            archive=build(self.root/'second')
+        with zipfile.ZipFile(archive) as z:z.extractall(self.root/'trial')
+        second=installer.install(self.root/'trial/robot-test-knowledge',self.home,True)
+        self.assertNotEqual(first['plugin_path'],second['plugin_path'])
+        self.assertTrue(Path(first['plugin_path']).is_dir() and second['registered'])
+
+    def test_legacy_candidate_occupies_formal_path(self):
+        import shutil
+        release=self.release_package()
+        dest=Path(installer.install(release,self.home)['plugin_path'])
+        trial=installer.install(self.package,self.home,True)
+        shutil.copytree(trial['plugin_path'],dest)
+        catalog=Path(trial['marketplace'])
+        before=catalog.read_bytes()
+        with self.assertRaisesRegex(FileExistsError,'legacy candidate'):
+            installer.install(release,self.home,True)
+        (dest/'install.py').write_bytes(b'local changes')
+        with self.assertRaisesRegex(FileExistsError,'check local edits'):
+            installer.install(release,self.home,True)
+        (dest/'build-info.json').write_bytes(b'unknown')
+        with self.assertRaisesRegex(FileExistsError,'unknown installed source'):
+            installer.install(release,self.home,True)
+        self.assertEqual(catalog.read_bytes(),before)
+        self.assertEqual((dest/'install.py').read_bytes(),b'local changes')
+
+    def test_candidate_update_cli_stops_before_fetch(self):
+        result=subprocess.run([sys.executable,str(self.package/'update.py'),'--user-root',str(self.home),'--apply'],
+                              capture_output=True,text=True,timeout=10)
+        self.assertNotEqual(result.returncode,0)
+        self.assertIn('Candidate update disabled',result.stderr)
+        self.assertFalse(self.home.exists())
+
     def test_package_does_not_replace_existing_different_asset(self):
         archive=build(self.root/'protected');archive.write_bytes(b'keep official asset')
         with self.assertRaises(FileExistsError):build(self.root/'protected')

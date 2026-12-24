@@ -1,10 +1,18 @@
 # 大象机器人测试技能包：安装与使用
 
+## 先确认渠道
+
+先查看 build-info.json 中的 channel、version、source_revision、working_tree_dirty 和 payload_sha256。下文常规安装适用于 release。candidate 在未指定隔离根或指定真实个人根时只预览。用短临时目录试装，例如 `python install.py --user-root C:\rtk-test --apply`。解压版也可以运行 `Install.cmd --user-root C:\rtk-test`。试装目录按版本和指纹区分。若试装根已登记正式版，只写候选目录，保留正式登记，结果显示 registered 为 false。试装的来源不会自动出现在日常客户端。候选包的 Update.cmd 停止在线更新。
+
+旧候选占用正式版本目录时，记录冲突路径、差异文件与 build-info.json，核对旧包哈希并备份完整版本目录和 marketplace.json。妥善保存本地修改，单独核实迁移后再使用新正式包自带的 Install.cmd。旧更新器可能仍使用旧安装逻辑。不要覆盖未知来源或修改旧目录。核对新会话命中的技能路径、版本、渠道、提交与指纹，未显示的值记录未知。
+
+## 正式版
+
 1. 下载发布页的 最新正式版 robot-test-knowledge-版本号.zip，解压整个文件夹。
 2. Windows 双击 Install.cmd。需 Python 3.10 或以上；无需管理员权限。Windows 若提示安装路径过长，使用较短的目标用户根运行 `python install.py --user-root "较短目录" --apply`；须按实际客户端读取的个人来源位置选择目录，不能任意换目录后假定已生效。安装器会在写入前停止并保留已有安装。它将技能包登记为个人插件来源。
 3. 完全退出并重新打开桌面应用。
 4. 打开插件目录，选择个人来源，找到“大象机器人测试技能包”，点击安装/启用。来源名称沿用你已有的个人插件目录名称。
-5. 打开 elephant-pytest 项目，新建聊天，在技能选择器选择“用例迭代”或“pytest 生成”。ChatGPT 使用 @；Codex CLI/IDE 使用 $。
+5. 打开 elephant-pytest 项目，新建聊天，在技能选择器选择“用例迭代”“pytest 生成”或“专项测试报告”。ChatGPT 使用 @；Codex CLI/IDE 使用 $。
 6. 说：“检查 mycobot_450 的 get_debug_state 用例，先只读审查，不连接机器人。”
 7. 审查后再说：“确认执行，依据已确认用例生成测试副本，保留现有 Fixtures 和 Allure。”
 

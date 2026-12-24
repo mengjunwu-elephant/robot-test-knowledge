@@ -26,7 +26,6 @@
     "report-generation/internal/test-item-collection/references/collection-rules.md",
     "report-generation/internal/test-item-collection/references/generation-acceptance.md",
     "report-generation/internal/test-item-collection/references/method-writing.md",
-    "report-generation/internal/test-item-collection/references/team-rules.md",
     "report-generation/internal/test-item-collection/scripts/fill_report_plan.py",
     "report-generation/references/generation-acceptance.md",
     "report-generation/references/report-rules.md",
@@ -72,5 +71,21 @@
     "testcase-iteration/assets/templates/ROS测试用例模板_v1.1.xlsx": "1d246fce14140bcaaa978ae74776b9d1137cc231c0c43e9de8d79689b2b6d7fe",
     "testcase-iteration/assets/templates/固件测试用例模板_v1.1.xlsx": "aab665a6b315db0eea70d27837e88739bd575cf27e3abcdc3582ac5e3838c99c",
     "testcase-iteration/assets/templates/通用软件测试用例模板_v1.1.xlsx": "83727d4be6ba85cdb9f70a719da97063dbaa630e7f10947c59d94db9012f00b3"
+  },
+  "rule_copies": {
+    "team-rules.md": [
+      "testcase-iteration/references/team-rules.md",
+      "pytest-generation/references/team-rules.md",
+      "report-generation/references/team-rules.md"
+    ],
+    "testing-contract.md": [
+      "pytest-generation/references/automation-contract.md"
+    ],
+    "report-rules.md": [
+      "report-generation/references/report-rules.md"
+    ],
+    "collection-rules.md": [
+      "report-generation/internal/test-item-collection/references/collection-rules.md"
+    ]
   }
 }

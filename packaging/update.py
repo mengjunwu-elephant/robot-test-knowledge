@@ -34,10 +34,14 @@ def update(user_root, apply=False, fetcher=fetch):
         package=Path(folder)/'robot-test-knowledge'
         if json.loads((package/'plugin.json').read_text(encoding='utf-8'))['version']!=version: raise ValueError('release version mismatch')
         identity=package/'build-info.json'
-        if identity.exists() and json.loads(identity.read_text(encoding='utf-8')).get('channel')!='release':raise ValueError('candidate package is not an official release')
+        if not identity.exists() or json.loads(identity.read_text(encoding='utf-8')).get('channel')!='release':raise ValueError('candidate package is not an official release')
         from install import install
         return install(package,user_root,True)
 if __name__=='__main__':
     p=argparse.ArgumentParser();p.add_argument('--apply',action='store_true');p.add_argument('--user-root',type=Path,default=Path.home());a=p.parse_args()
-    try: print(json.dumps(update(a.user_root,a.apply),ensure_ascii=False,indent=2))
+    try:
+        current=Path(__file__).with_name("build-info.json")
+        if current.exists() and json.loads(current.read_text(encoding="utf-8")).get("channel")!="release":
+            p.exit(1,"Candidate update disabled. Use a verified release installer.\n")
+        print(json.dumps(update(a.user_root,a.apply),ensure_ascii=False,indent=2))
     except Exception as e: p.exit(1,'Update stopped; previous installation retained: '+str(e)+'\n')

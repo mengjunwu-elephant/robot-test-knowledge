@@ -26,6 +26,9 @@ def read_policy(raw):
         raise ValueError("template hash set mismatch")
     if any(not re.fullmatch("[0-9a-f]{64}", str(h)) for h in templates.values()):
         raise ValueError("invalid template hash")
+    entries = {path for path in paths if path.endswith("/SKILL.md")}
+    if entries != {name + "/SKILL.md" for name in PUBLIC}:
+        raise ValueError("unexpected public skill entry")
     for name in PUBLIC:
         for filename in ("SKILL.md", "agents/openai.yaml"):
             if name + "/" + filename not in paths:
