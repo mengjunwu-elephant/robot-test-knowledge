@@ -18,6 +18,12 @@
 包内不含原始工作簿、源码项目、日志或本机路径清单。需要当前项目资料才能工作，不包含完整 SDK 契约，也不会执行机器人测试。
 官方格式依据：https://developers.openai.com/plugins/build/plugins
 
+## Windows 命令执行排查
+
+新会话能加载技能，但命令报 `app runtime provisioning service is unavailable` 时，先运行 `codex doctor --summary` 查看沙箱状态，再按 [OpenAI Windows 沙箱文档](https://learn.chatgpt.com/docs/windows/windows-sandbox#mxc-compatibility) 的兼容性探针核对 MXC。探针通过后，可在 Codex 用户配置中现有的 `[features]` 下设置 `prefer_mxc = true`，开启新会话重试命令。MXC 的选择遵循设备兼容性和管理策略。
+
+## 版本说明
+
 0.4.0增加用例编写与迭代，包含三类模板和只读检查脚本；不包含现场业务工作簿。
 
 0.6.0明确Sheet→测试点→完整方案的确认顺序，增加夹爪参考样式配方与只读格式检查；不包含夹爪业务原工作簿。Cursor更新使用插件来源入口，Install.cmd/Update.cmd只用于Codex/Work。
