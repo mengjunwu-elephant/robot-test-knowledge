@@ -95,5 +95,5 @@ def run():
   assert not (partial_target/'.agents/skills/report-generation'/'references.md').exists()
   assert not (partial_target/'knowledge.lock.json').exists()
  result={'passed':True,'checks':checks,'scope':'isolated temporary Git repository; no source project changes'}
- (ROOT/'sync-test-result.json').write_text(json.dumps(result,ensure_ascii=False,indent=2)+'\n',encoding='utf-8');print(json.dumps(result))
+ (ROOT/'sync-test-result.json').write_text(json.dumps(result,ensure_ascii=False,indent=2)+'\n',encoding='utf-8',newline='\n');print(json.dumps(result))
 if __name__=='__main__':run()

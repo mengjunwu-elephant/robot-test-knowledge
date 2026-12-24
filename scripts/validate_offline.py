@@ -86,5 +86,5 @@ def validate(root=ROOT,sources=False):
  return {'passed':not errors,'checks':checks,'errors':errors,'scope':'static files only; no source project imports, collection, hardware or network'}
 if __name__=='__main__':
  parser=argparse.ArgumentParser();parser.add_argument('--sources',action='store_true');args=parser.parse_args()
- result=validate(sources=args.sources);(ROOT/'offline-validation.json').write_text(json.dumps(result,ensure_ascii=False,indent=2)+'\n',encoding='utf-8')
+ result=validate(sources=args.sources);(ROOT/'offline-validation.json').write_text(json.dumps(result,ensure_ascii=False,indent=2)+'\n',encoding='utf-8',newline='\n')
  print(json.dumps(result,ensure_ascii=False));raise SystemExit(0 if result['passed'] else 1)

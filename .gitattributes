@@ -1,0 +1,3 @@
+# Tracked validation summaries must remain clean after a Windows or Linux run.
+/offline-validation.json text eol=lf
+/sync-test-result.json text eol=lf
