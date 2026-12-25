@@ -6,7 +6,9 @@
 
 ## 根据任务选择入口
 
-- 用例编写、迭代或审查：读取[testcase-iteration](skills/testcase-iteration/SKILL.md)。完整审查须分别完成结构、格式、内容和视觉检查，并如实说明范围；团队格式不依赖夹爪名称。
+先按任务目的和交付物选入口。“专项测试用例”、性能验证、选型对比和飞书专项报告默认使用 report-generation。明确指定 Excel 时走用例技能。两种交付物分别核对。只在无法判定交付物时询问。飞书导入不改变模板，不默认上传。
+
+- Excel 用例编写、迭代或审查：读取[testcase-iteration](skills/testcase-iteration/SKILL.md)。完整审查须分别完成结构、格式、内容和视觉检查，并如实说明范围；团队格式不依赖夹爪名称。
 - 自动化生成或维护：读取[pytest-generation](skills/pytest-generation/SKILL.md)，不因用例任务自动触发。
 - 专项测试：读取[report-generation](skills/report-generation/SKILL.md)。先收集并确认测试项，再写测试方法；有数据后先总结结果和结论，确认后写入报告。不单独使用 test-item-collection。
 - 同步、安装、发布：按仓库维护规则、[贡献流程](CONTRIBUTING.md)和相应脚本。

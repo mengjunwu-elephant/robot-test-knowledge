@@ -49,5 +49,28 @@
       "metrics": "待确认",
       "status": "待确认"
     }
+  ],
+  "workload": [
+    {
+      "name": "共同工况",
+      "modes": 2,
+      "repeats": 3,
+      "seconds": 10,
+      "frames": 5,
+      "fps": 1
+    }
+  ],
+  "resources": [
+    "被测设备",
+    "采集工具",
+    "原始记录目录"
+  ],
+  "requirements": [
+    {
+      "source": "示例需求 §1",
+      "requirement": "验证示例能力",
+      "coverage": "已覆盖",
+      "basis": "示例测试项，工况一、工况二"
+    }
   ]
 }

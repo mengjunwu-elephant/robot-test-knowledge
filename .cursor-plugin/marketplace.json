@@ -1,12 +1,16 @@
 {
   "name": "robot-test-knowledge-marketplace",
-  "owner": { "name": "mengjunwu-elephant" },
-  "metadata": { "description": "大象机器人测试技能：团队共同维护的用例编写、pytest 生成与专项测试报告工作流" },
+  "owner": {
+    "name": "mengjunwu-elephant"
+  },
+  "metadata": {
+    "description": "大象机器人测试技能：团队共同维护的用例编写、pytest 生成与专项测试报告工作流"
+  },
   "plugins": [
     {
       "name": "robot-test-knowledge",
       "source": ".",
-      "description": "大象机器人测试技能包：用例编写与迭代、单接口 pytest 生成、专项测试报告",
+      "description": "大象机器人测试技能包。专项测试用例、性能验证、选型对比及飞书专项报告使用 report-generation。Excel 用例编写或审查使用 testcase-iteration。明确生成自动化时使用 pytest-generation。",
       "repository": "https://github.com/mengjunwu-elephant/robot-test-knowledge"
     }
   ]

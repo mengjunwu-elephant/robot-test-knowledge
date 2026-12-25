@@ -19,15 +19,18 @@
     "pytest-generation/references/team-rules.md",
     "report-generation/SKILL.md",
     "report-generation/agents/openai.yaml",
-    "report-generation/assets/templates/专项测试报告模板_v1.0.docx",
+    "report-generation/assets/templates/专项测试报告模板_v2.0.docx",
     "report-generation/internal/test-item-collection/INTERNAL.md",
+    "report-generation/internal/test-item-collection/assets/comparison-example.json",
     "report-generation/internal/test-item-collection/assets/plan-example.json",
     "report-generation/internal/test-item-collection/references/collection-method.md",
     "report-generation/internal/test-item-collection/references/collection-rules.md",
     "report-generation/internal/test-item-collection/references/generation-acceptance.md",
     "report-generation/internal/test-item-collection/references/method-writing.md",
     "report-generation/internal/test-item-collection/scripts/fill_report_plan.py",
+    "report-generation/internal/test-item-collection/scripts/report_word.py",
     "report-generation/references/generation-acceptance.md",
+    "report-generation/references/pitfalls/special-report.md",
     "report-generation/references/report-rules.md",
     "report-generation/references/report-structure.md",
     "report-generation/references/result-writing.md",
@@ -67,7 +70,7 @@
     "testcase-iteration/scripts/review_workbook.py"
   ],
   "template_sha256": {
-    "report-generation/assets/templates/专项测试报告模板_v1.0.docx": "a67570d61e4de7d127c9296c1eb0d85c6e4abb510a07779bd0bca8c442944075",
+    "report-generation/assets/templates/专项测试报告模板_v2.0.docx": "f2aa1745ecdbded8122b9ac4053872c88ce57c998e5251314d1321f47eff9494",
     "testcase-iteration/assets/templates/ROS测试用例模板_v1.1.xlsx": "1d246fce14140bcaaa978ae74776b9d1137cc231c0c43e9de8d79689b2b6d7fe",
     "testcase-iteration/assets/templates/固件测试用例模板_v1.1.xlsx": "aab665a6b315db0eea70d27837e88739bd575cf27e3abcdc3582ac5e3838c99c",
     "testcase-iteration/assets/templates/通用软件测试用例模板_v1.1.xlsx": "83727d4be6ba85cdb9f70a719da97063dbaa630e7f10947c59d94db9012f00b3"

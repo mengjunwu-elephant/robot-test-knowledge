@@ -1,4 +1,4 @@
 interface:
-  display_name: "专项测试报告"
-  short_description: "收集测试项、编写测试方法，并根据测试数据总结结果后写入专项明细报告"
-  default_prompt: "先核对实际入口与版本，使用 $report-generation 做专项测试。先收集并确认测试项，再写测试方法；有数据后先总结结果和结论，确认后写入报告。"
+  display_name: "专项测试与报告"
+  short_description: "专项测试用例、性能选型、测试方法和飞书验证报告，支持单产品多轮及多产品对比"
+  default_prompt: "使用 $report-generation 编写专项测试用例。先确认测试项、估算时间与资源，再编写方法，确认实测与结论后按四段式模板交付 Word。"

@@ -1,5 +1,6 @@
 """Fill a specialized-test report with confirmed items and test methods."""
 import argparse
+import hashlib
 import operator
 from collections import Counter
 from decimal import Decimal
@@ -8,10 +9,6 @@ import os
 import re
 from pathlib import Path
 
-NAVY = None
-HEADER_FILL = "1F4E79"
-PLACEHOLDER_FILL = "FFF2CC"
-LABEL_FILL = "D6E3F0"
 PENDING_VALUES = {"", "待确认", "YYYY-MM-DD"}
 PASS_WORDS = "通过|合格|达标"
 FAIL_WORDS = "不通过|未通过|失败|不合格|不达标|未达标"
@@ -31,177 +28,6 @@ METHOD_NAMES = re.compile(
 )
 INCOMPARABLE_MARKERS = ("未统一", "无法直接比较", "不可比", "不能直接比较", "口径不同", "口径不一致")
 INCOMPARABLE_CONCLUSION = "取值方式未统一，本轮暂不对比。"
-TEMPLATE = Path(__file__).resolve().parents[3] / "assets/templates/专项测试报告模板_v1.0.docx"
-PREPARATION_FIELDS = (
-    "产品型号、软硬件及工具版本",
-    "采集入口及处理链路",
-    "安装位置、高度及朝向",
-    "坐标、单位及换算方法",
-    "取值阶段与有效标志",
-    "时间同步及测量精度",
-)
-
-
-def load_docx():
-    try:
-        from docx import Document
-        from docx.enum.table import WD_TABLE_ALIGNMENT
-        from docx.enum.text import WD_ALIGN_PARAGRAPH, WD_LINE_SPACING
-        from docx.oxml import OxmlElement
-        from docx.oxml.ns import qn
-        from docx.shared import Cm, Pt, RGBColor
-    except ImportError as exc:
-        raise SystemExit(
-            "缺少依赖 python-docx。请先运行: python -m pip install python-docx"
-        ) from exc
-    return {
-        "Document": Document,
-        "WD_TABLE_ALIGNMENT": WD_TABLE_ALIGNMENT,
-        "WD_ALIGN_PARAGRAPH": WD_ALIGN_PARAGRAPH,
-        "WD_LINE_SPACING": WD_LINE_SPACING,
-        "OxmlElement": OxmlElement,
-        "qn": qn,
-        "Cm": Cm,
-        "Pt": Pt,
-        "RGBColor": RGBColor,
-    }
-
-
-DOCX = None
-
-
-def docx():
-    global DOCX, NAVY
-    if DOCX is None:
-        DOCX = load_docx()
-        NAVY = DOCX["RGBColor"](0x1F, 0x4E, 0x79)
-    return DOCX
-
-
-def set_run_font(run, size, bold=False, color=None, east_asia="微软雅黑"):
-    api = docx()
-    run.bold = bold
-    run.font.size = api["Pt"](size)
-    run.font.name = "Arial"
-    run._element.rPr.rFonts.set(api["qn"]("w:eastAsia"), east_asia)
-    if color is not None:
-        run.font.color.rgb = color
-
-
-def shade_cell(cell, fill):
-    api = docx()
-    tc = cell._tc
-    tcPr = tc.get_or_add_tcPr()
-    shd = api["OxmlElement"]("w:shd")
-    shd.set(api["qn"]("w:fill"), fill)
-    shd.set(api["qn"]("w:val"), "clear")
-    tcPr.append(shd)
-
-
-def set_cell_border(cell):
-    api = docx()
-    tc = cell._tc
-    tcPr = tc.get_or_add_tcPr()
-    tcBorders = api["OxmlElement"]("w:tcBorders")
-    for edge in ("top", "left", "bottom", "right"):
-        element = api["OxmlElement"](f"w:{edge}")
-        element.set(api["qn"]("w:val"), "single")
-        element.set(api["qn"]("w:sz"), "4")
-        element.set(api["qn"]("w:space"), "0")
-        element.set(api["qn"]("w:color"), "8FA4B8")
-        tcBorders.append(element)
-    tcPr.append(tcBorders)
-
-
-def set_cell_text(cell, text, *, bold=False, size=10.5, fill=None, center=False, color=None):
-    api = docx()
-    cell.text = ""
-    paragraph = cell.paragraphs[0]
-    paragraph.alignment = (
-        api["WD_ALIGN_PARAGRAPH"].CENTER if center else api["WD_ALIGN_PARAGRAPH"].LEFT
-    )
-    paragraph.paragraph_format.space_before = api["Pt"](2)
-    paragraph.paragraph_format.space_after = api["Pt"](2)
-    run = paragraph.add_run("" if text is None else str(text))
-    set_run_font(run, size, bold=bold, color=color)
-    if fill:
-        shade_cell(cell, fill)
-    set_cell_border(cell)
-    for p in cell.paragraphs:
-        p.paragraph_format.line_spacing_rule = api["WD_LINE_SPACING"].SINGLE
-
-
-def add_paragraph(doc, text, *, size=11, bold=False, space_before=6, space_after=6, color=None, center=False):
-    api = docx()
-    p = doc.add_paragraph()
-    p.alignment = api["WD_ALIGN_PARAGRAPH"].CENTER if center else api["WD_ALIGN_PARAGRAPH"].LEFT
-    p.paragraph_format.space_before = api["Pt"](space_before)
-    p.paragraph_format.space_after = api["Pt"](space_after)
-    p.paragraph_format.line_spacing = 1.15
-    run = p.add_run(text)
-    set_run_font(run, size, bold=bold, color=color)
-    return p
-
-
-def add_heading_styled(doc, text, level):
-    size = 18 if level == 1 else 16
-    heading = add_paragraph(doc, text, size=size, bold=True, space_before=14, space_after=8, color=NAVY)
-    heading.paragraph_format.keep_with_next = True
-    return heading
-
-
-def set_table_pagination(table, *, repeat_header=False):
-    xml_element = docx()["OxmlElement"]
-    for row in table.rows:
-        row._tr.get_or_add_trPr().append(xml_element("w:cantSplit"))
-    if repeat_header:
-        header = table.rows[0]
-        header._tr.get_or_add_trPr().append(xml_element("w:tblHeader"))
-        for cell in header.cells:
-            cell.paragraphs[0].paragraph_format.keep_with_next = True
-
-
-def add_table(doc, headers, rows):
-    api = docx()
-    table = doc.add_table(rows=1 + len(rows), cols=len(headers))
-    table.alignment = api["WD_TABLE_ALIGNMENT"].CENTER
-    table.autofit = True
-    for i, header in enumerate(headers):
-        set_cell_text(
-            table.rows[0].cells[i],
-            header,
-            bold=True,
-            size=10.5,
-            fill=HEADER_FILL,
-            center=True,
-            color=api["RGBColor"](255, 255, 255),
-        )
-    for r, row in enumerate(rows, start=1):
-        for c, value in enumerate(row):
-            fill = PLACEHOLDER_FILL if str(value).startswith("【") else None
-            set_cell_text(table.rows[r].cells[c], value, size=10.5, fill=fill)
-    set_table_pagination(table, repeat_header=True)
-    doc.add_paragraph()
-    return table
-
-
-def add_kv_table(doc, pairs):
-    api = docx()
-    table = doc.add_table(rows=len(pairs), cols=2)
-    table.alignment = api["WD_TABLE_ALIGNMENT"].CENTER
-    for i, (key, value) in enumerate(pairs):
-        set_cell_text(table.rows[i].cells[0], key, bold=True, size=10.5, fill=LABEL_FILL)
-        fill = PLACEHOLDER_FILL if str(value).startswith("【") or str(value) in PENDING_VALUES else None
-        set_cell_text(table.rows[i].cells[1], value, size=10.5, fill=fill)
-        table.rows[i].cells[0].width = api["Cm"](4.2)
-        table.rows[i].cells[1].width = api["Cm"](12.3)
-    set_table_pagination(table)
-    doc.add_paragraph()
-    return table
-
-
-def placeholder(text):
-    return f"【{text}】"
 
 
 def filled(value):
@@ -227,7 +53,7 @@ MISSING = re.compile(
     r"(?i:\b(?:n/?a|null|none|tbd|pending|unknown|historical|not executed)\b)"
 )
 NUMBER = r"[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?"
-UNIT = r"(?:ms|[μµu]s|s|mm|cm|m|km|kg|g|m/s|mm/s|Hz|kHz|℃|°C|°|%|次|个|秒|毫秒|分钟|帧|条|件|V|A|N|dB)"
+UNIT = r"(?:fps|ms|[μµu]s|s|mm|cm|m|km|kg|g|m/s|mm/s|Hz|kHz|℃|°C|°|%|次|个|秒|毫秒|分钟|帧|条|件|V|A|N|dB)"
 READING = re.compile(
     rf"(?P<label>有效次数|记录数|次数|异常次数|错误次数|误差|延迟|响应时间|耗时|实测值?|读数|峰值|结果)?"
     rf"\s*(?:为|[:=：])?\s*(?P<number>{NUMBER})\s*(?P<unit>{UNIT})?"
@@ -251,6 +77,8 @@ def known(value):
 
 def exclusion(record):
     """Keep out-of-scope observations visible without crediting them to this run."""
+    if record.get("event") and record["event"] not in ("完整", "重测", "正常"):
+        return str(record["event"])
     if record.get("period", "current") != "current":
         return "历史参考" if record.get("period") == "history" else "轮次待确认"
     kind = record.get("evidence_kind", "hardware")
@@ -319,6 +147,27 @@ def measured(record):
             and not re.search(r"\.(?:csv|log|png|xlsx|txt|jpg)$", value, re.I))
 
 
+def inherit_scope(parent, child):
+    """A more specific measurement may narrow, never expand, confirmed scope."""
+    row = {**parent, **child}
+    for key, normal in (("period", "current"), ("evidence_kind", "hardware"),
+                        ("valid", True), ("comparable", True)):
+        if parent.get(key, normal) != normal:
+            row[key] = parent[key]
+    if parent.get("event") not in (None, "", "完整", "重测", "正常"):
+        row["event"] = parent["event"]
+    if parent.get("status") not in (None, "", "已执行"):
+        row["status"] = parent["status"]
+    if parent.get("group") in ("H", "highest", "独立最高档"):
+        row["comparable"] = False
+    if parent.get("target_version") is not None:
+        row["target_version"] = parent["target_version"]
+    for key in ("results_confirmed", "expected_confirmed", "conclusion_confirmed", "comparison_confirmed"):
+        if parent.get(key) is False:
+            row[key] = False
+    return row
+
+
 def object_records(item):
     raw = item.get("object_data") or {}
     records = {}
@@ -334,11 +183,12 @@ def object_records(item):
                 key = str(name)
                 if key in records:
                     # Do not silently choose the last round for the same object.
-                    entry = {"valid": False, "data": [records[key].get("data"), entry.get("data")]}
+                    prev = records[key]
+                    entry = {"valid": False, "duplicates": [*prev.get("duplicates", [prev]), entry]}
                 records[key] = entry
-    shared = {k:item[k] for k in ("target_version", "period", "evidence_kind") if k in item}
-    if shared:
-        records = {name: {**shared, **record} for name, record in records.items()}
+    shared = {k:item[k] for k in ("target_version", "period", "evidence_kind", "unit", "event", "valid") if k in item}
+    for name, record in records.items():
+        records[name] = inherit_scope(shared, record)
     return records
 
 
@@ -359,6 +209,10 @@ def resolved_status(item):
     if explicit in {"阻塞", "部分完成", "待确认", "未执行"}:
         return explicit
     if has_measured_data(item):
+        records = object_records(item)
+        if records and any(not measured(records.get(name, {})) or records.get(name,{}).get("status")=="部分完成"
+                           for name in (item.get("_objects") or records)):
+            return "部分完成"
         return "已执行"
     if exclusion(item) or any(exclusion(r) for r in object_records(item).values()):
         return "待确认"
@@ -370,7 +224,7 @@ def resolved_status(item):
 
 def consistent_with_expected(item, record, verdict):
     expected = item.get("expected")
-    if not known(expected) or item.get("expected_confirmed", True) is not True:
+    if not known(expected) or item.get("expected_confirmed") is not True:
         return False
     if not measured(record):
         return False
@@ -399,7 +253,7 @@ def consistent_with_expected(item, record, verdict):
 def decision(item):
     status = resolved_status(item)
     supplied = str(item.get("conclusion") or "").strip().rstrip("。.!！")
-    if status != "已执行" or item.get("conclusion_confirmed", True) is not True:
+    if status != "已执行" or item.get("conclusion_confirmed") is not True:
         return status, "待确认" if supplied or status == "部分完成" else f"{status}，不写结论"
     match = re.fullmatch(rf"({FAIL_WORDS}|{PASS_WORDS})(?:[（(][^()（）]+[）)])?", supplied)
     if not match:
@@ -436,7 +290,8 @@ def resolved_overall_summary(plan, decisions):
 
 
 def is_comparison_report(plan):
-    return (plan.get("report_type") or "").strip().startswith(("多产品", "多对象对比"))
+    return (len(parse_objects(plan)) > 1 or
+            (plan.get("report_type") or "").strip().startswith(("多产品", "多对象对比")))
 
 
 def parse_objects(plan):
@@ -462,14 +317,15 @@ def ranking_chain(ranking, names):
 
 def ranking_supported(plan, item, participants, relations):
     direction = item.get("better", plan.get("better"))
-    if (not has_measured_data(item) or direction not in ("higher", "lower")
-            or item.get("comparison_confirmed", plan.get("comparison_confirmed", True)) is not True):
+    if (item.get("results_confirmed") is not True or item.get("status") == "部分完成"
+            or not has_measured_data(item) or direction not in ("higher", "lower")
+            or item.get("comparison_confirmed", plan.get("comparison_confirmed")) is not True):
         return False
     records = object_records(item)
     values = [records.get(name, {}) for name in participants]
-    if not all(measured(record) and record.get("status") != "部分完成" for record in values):
+    if not all(measured(record) and record.get("status") != "部分完成" and record.get("comparable") is not False for record in values):
         return False
-    for key in ("round", "window", "method", "version_group", "condition", "metric"):
+    for key in ("round", "window", "method", "version_group", "condition", "metric", "group"):
         shared = item.get(key, plan.get(key))
         fields = [record.get(key, shared) for record in values]
         if any(f is not None and not known(f) for f in fields):
@@ -521,7 +377,7 @@ def comparison_conclusion(plan):
     if (unified is False or any(marker in value_method for marker in INCOMPARABLE_MARKERS)
             or comparison_methods_disagree(value_method, names)):
         return INCOMPARABLE_CONCLUSION
-    if not known(value_method) or comparison_condition(plan) == "待确认":
+    if not known(value_method) or not known(comparison_condition(plan)):
         return "待确认"
     if unified is not True:
         return "待确认"
@@ -531,7 +387,17 @@ def comparison_conclusion(plan):
     target = (plan.get("overall") or {}).get("comparison_item")
     if target:
         candidates = [item for item in candidates if item.get("name") == target]
-    if not participants or len(candidates) != 1 or not ranking_supported(plan, candidates[0], participants, relations):
+    if not participants or len(candidates) != 1:
+        return "待确认"
+    item = candidates[0]
+    rows = [row for _, group in grouped(item) for row in group]
+    for key in ("condition", "round", "group"):
+        selected = (plan.get("overall") or {}).get("comparison_" + key)
+        if selected is not None:
+            rows = [r for r in rows if r.get(key) == selected]
+    if len(rows) != 1 or rows[0].get("comparable") is False or rows[0].get("group") in ("highest", "H", "独立最高档"):
+        return "待确认"
+    if not ranking_supported(plan, rows[0], participants, relations):
         return "待确认"
     ranked = [name for name in names if name in participants]
     missing = [name for name in names if name not in participants]
@@ -543,8 +409,8 @@ def comparison_conclusion(plan):
 
 
 def scoped_items(plan):
-    defaults = {key: plan[key] for key in ("target_version", "period", "evidence_kind", "conclusion_confirmed") if key in plan}
-    return [{**defaults, **item} for item in plan.get("confirmed_items") or []]
+    defaults = {key: plan[key] for key in ("target_version", "period", "evidence_kind", "conclusion_confirmed", "expected_confirmed", "results_confirmed", "comparison_confirmed") if key in plan}
+    return [inherit_scope(defaults, item) for item in plan.get("confirmed_items") or []]
 
 
 def display_measurement(record):
@@ -561,22 +427,6 @@ def display_measurement(record):
             data = f"{data} {record['unit']}"
     text = str(data) if filled(data) else "待确认"
     return f"{text}（{reason}，不计入本轮）" if reason else text
-
-
-def format_object_section(item, field, fallback):
-    records = object_records(item)
-    lines = []
-    if filled(item.get(field)):
-        lines.append(display_measurement(item) if field == "data" else str(item.get(field)))
-    for name, record in records.items():
-        value = record.get(field)
-        if filled(value):
-            lines.append(f"{name}：{display_measurement(record) if field == 'data' else value}")
-        elif field == "data":
-            lines.append(f"{name}：待确认")
-    if lines:
-        return "\n".join(lines)
-    return str(item[field]) if item.get(field) else placeholder(fallback)
 
 
 def split_verdict_observations(value):
@@ -605,249 +455,378 @@ def result_observation(value):
     return split_verdict_observations(value)[1]
 
 
-def cover_note(items):
-    if any(has_measured_data(item) for item in items):
-        return "本报告已写入确认后的测试项、测试方法及已有实测结果。缺项保持待确认或未执行。"
-    return "本报告已写入确认后的测试项、概述和测试方法。实测数据、截图日志、测试结果和结论待实测后填写。"
+def preflight(plan):
+    """Read-only preparation. Report gaps even when conditions are not yet enumerable."""
+    gaps, seconds = [], 0
+    if not plan.get("confirmed_items"):
+        gaps.append("尚未确认测试项")
+    if not plan.get("requirements"):
+        gaps.append("需求来源与覆盖清单待补充")
+    if not plan.get("workload"):
+        gaps.append("工况数、轮次和单轮时长待确认，暂不能估算采集下限")
+    if not plan.get("resources"):
+        gaps.append("设备、工装和现场资源待确认")
+    for row in plan.get("requirements", []):
+        if row.get("coverage") not in ("已覆盖", "不适用") or not known(row.get("basis")):
+            gaps.append(f"{row.get('source', '来源待确认')}：{row.get('requirement','条款待确认')} 缺覆盖或依据")
+    for item in scoped_items(plan):
+        for key in ("name", "purpose", "priority", "preconditions", "window", "steps", "expected", "metrics"):
+            value = item.get(key) or (item.get("record") if key == "metrics" else None)
+            if not filled(value):
+                gaps.append(f"{item.get('name', '测试项')} 缺 {key}")
+        if item.get("requires_focus_adjustment") and item.get("fixed_focus"):
+            gaps.append(f"{item['name']} 固焦对象不适用调焦步骤，请按对象拆分")
+    for group in plan.get("workload", []):
+        modes, repeats, duration = (group[k] for k in ("modes", "repeats", "seconds"))
+        if (not all(type(x) is int and x>0 for x in (modes,repeats))
+                or type(duration) not in (int,float) or not 0 < duration < float("inf")):
+            raise ValueError("工况数、轮次与时长必须为正")
+        if "frames" in group:
+            if (type(group["frames"]) is not int or group["frames"] <= 0
+                    or type(group.get("fps")) not in (int,float) or not 0 < group["fps"] < float("inf")):
+                raise ValueError("最低样本量与帧率必须为正")
+            minimum = group["frames"] / group["fps"]
+            if minimum > duration:
+                gaps.append(f"{group.get('name','工况')} 窗口不足，每轮至少 {minimum:g} 秒")
+            duration = max(minimum, duration)
+        seconds += modes * repeats * duration
+    coverage_note = coverage(plan, preview=True)
+    if "范围待确认" in coverage_note:
+        gaps.append("抽测范围待确认，请先说明未覆盖的工况")
+    return {"items": len(plan.get("confirmed_items", [])), "gaps": gaps,
+            "minimum_seconds": seconds if plan.get("workload") else None,
+            "resources": plan.get("resources", "待确认"), "coverage": coverage_note}
 
 
-def build_document(plan):
-    api = docx()
-    doc = api["Document"](TEMPLATE)
-    doc._body.clear_content()
+def coverage(plan, preview=False):
+    c = plan.get("coverage")
+    if not c:
+        return ""
+    total, sampled = c["modes"], c["sampled"]
+    counts = c["attempts"]
+    if not counts or not all(type(x) is int and x >= 0 for x in [total, sampled, *counts.values()]):
+        raise ValueError("档数和各类尝试次数须为非负整数")
+    if sampled > total or sampled > sum(counts.values()) or (not sampled and sum(counts.values())):
+        raise ValueError("抽测档数与核对档数或尝试次数冲突")
+    unconfirmed = sampled < total and c.get("scope_confirmed") is not True
+    if unconfirmed and not preview:
+        raise ValueError("抽测范围待确认，请先说明未覆盖的工况")
+    prefix = "抽测范围待确认。" if unconfirmed else ""
+    return (prefix + f"核对 {total} 档，开流 {sampled} 档，其余 {total-sampled} 档未开流。"
+            f"开流 {sum(counts.values())} 次，其中" +
+            "，".join(f"{k} {v} 次" for k,v in counts.items()) + "。")
 
-    module = plan.get("module") or "模块"
-    special = plan.get("special_name") or "专项测试"
+
+def round_records(case):
+    # Legacy lists may contain every device several times with explicit round IDs.
+    entries = case.get("object_data")
+    if "rounds" in case:
+        if filled(entries) or filled(case.get("data")):
+            raise ValueError("工况同时提供汇总读数与 rounds，请将实测值归入对应轮次")
+        return case["rounds"]
+    if isinstance(entries, list) and entries and all(isinstance(e, dict) and known(e.get("round")) for e in entries):
+        by_round = {}
+        for entry in entries:
+            by_round.setdefault(str(entry["round"]), []).append(entry)
+        if len(by_round) > 1:
+            return [dict(round=group[0]["round"], object_data=group) for group in by_round.values()]
+    return [case]
+
+
+def grouped(item):
+    """One group per planned condition. Never propagate data between rounds."""
+    conditions = item.get("conditions")
+    if conditions is None:
+        conditions = [item]
+    elif any(filled(item.get(k)) for k in ("data", "object_data", "rounds")):
+        raise ValueError("测试项同时提供读数与 conditions，请将数据归入对应工况")
+    if not isinstance(conditions, list) or not conditions:
+        raise ValueError("conditions 应为非空工况列表")
+    groups = []
+    for case in conditions:
+        if not isinstance(case, dict):
+            raise ValueError("工况必须是对象")
+        rounds = round_records(case)
+        if not isinstance(rounds, list) or not rounds:
+            raise ValueError("rounds 应为非空轮次列表")
+        defaults = {k:v for k,v in inherit_scope(item, case).items() if k in (
+            "period","target_version","evidence_kind","version","window","method","unit","condition",
+            "metric","expected","expected_unit","expected_confirmed","better","comparison_confirmed",
+            "conclusion_confirmed","results_confirmed","status","_objects","comparable","group",
+            "event","valid","version_group","observation_confirmed")}
+        rows = []
+        seen = set()
+        for num, raw in enumerate(rounds,1):
+            value = raw if isinstance(raw,dict) else {"data":raw}
+            row = inherit_scope(defaults, value)
+            if row.get("expected") != item.get("expected"):
+                row["expected_confirmed"] = (known(row.get("expected")) and
+                                             value.get("expected_confirmed", case.get("expected_confirmed")) is True
+                                             and item.get("expected_confirmed") is not False)
+            if row.get("condition") != case.get("condition", item.get("condition")):
+                raise ValueError("轮次工况与所属工况不同，请拆分 conditions")
+            row.pop("conditions",None)
+            row.pop("rounds",None)
+            if "rounds" in case:
+                row.setdefault("round", num)
+            ident = str(row.get("round", ""))
+            if ident in seen:
+                raise ValueError(f"工况 {case.get('condition')} 重复轮次 {ident}，请单列复测编号")
+            seen.add(ident)
+            rows.append(row)
+        groups.append((case,rows))
+    return groups
+
+
+def verdict_for(item, rows):
+    if len(rows)==1:
+        return decision({**rows[0], "conclusion":item.get("conclusion")})
+    state = item.get("status")
+    if state in ("未执行","阻塞","部分完成","待确认"):
+        return state, "待确认"
+    states = [resolved_status(row) for row in rows]
+    if any(s != "已执行" for s in states):
+        if len(set(states))==1:
+            return states[0], "待确认"
+        return ("部分完成" if "已执行" in states else "待确认"), "待确认"
+    outcomes = [decision({**row, "conclusion":item.get("conclusion")})[1] for row in rows]
+    if len(set(outcomes)) != 1 or item.get("conclusion_confirmed") is not True:
+        return "已执行", "待确认"
+    return "已执行", outcomes[0]
+
+
+def detail_text(value, fallback="待确认"):
+    return str(value).strip() if value is not None and str(value).strip() else fallback
+
+
+def measurement(record):
+    if not filled(record.get("data")) and record.get("status"):
+        return str(record["status"])
+    return display_measurement(record)
+
+
+def describe_item(item, index, objects, compare, root):
+    groups = grouped(item)
+    rows = [r for _, rounds in groups for r in rounds]
+    name = detail_text(item.get("name"),f"测试项{index}")
+    priority = detail_text(item.get("priority"))
+    if priority not in ("P1","P2","P3","待确认"):
+        raise ValueError(f"{name} 的优先级 {priority} 须先确认与 P1/P2/P3 的映射")
+    if compare:
+        for row in rows:
+            if not object_records(row) and measured(row):
+                row["status"] = "部分完成"
+    status, verdict = verdict_for(item, rows)
+    if status != "已执行":
+        verdict = f"{status}，待确认" if verdict=="待确认" else verdict
+    columns = list(objects)
+    for row in rows:
+        for key in object_records(row):
+            if key not in columns:
+                columns.append(key)
+
+    tables, details, figures = [], [], []
+    observations = []
+    notes = []
+    references = {n:[] for n in (columns if compare else [""])}
+    criteria = []
+    for case, rounds in groups:
+        for r in rounds:
+            records = object_records(r)
+            if r.get("expected") != item.get("expected"):
+                criteria.append(f"{detail_text(r.get('condition'))} 第{r.get('round',1)}轮 {detail_text(r.get('expected'))}")
+            label = "" if len(rows)==1 else detail_text(r.get("condition"),"工况待确认") + (
+                f" 第{r['round']}轮" if "round" in r else "")
+            for obj, record in [("", r), *records.items()]:
+                prefix = " ".join(filter(None,[label, obj]))
+                prefix = prefix+"：" if prefix else ""
+                if filled(record.get("evidence")):
+                    bucket = obj if compare else ""
+                    references.setdefault(bucket,[]).append(
+                        (label+" " if label else "")+(obj+" " if obj and not compare else "")+str(record["evidence"]))
+                if observation := result_observation(record.get("result")):
+                    observations.append(prefix+observation)
+                if note := result_observation(record.get("comparison_note")):
+                    notes.append(prefix+note)
+                if record.get("event") and (not obj or record["event"] != r.get("event")):
+                    observations.append(prefix+str(record["event"]))
+                if obj and not compare and filled(record.get("data")):
+                    observations.append(prefix+measurement(record))
+                if "duplicates" in record:
+                    for entry in record["duplicates"]:
+                        observations.append(prefix+f"轮次待核 {entry.get('round','')} {display_measurement(entry)} "
+                                            + str(entry.get("evidence","")))
+            if compare and not records and filled(r.get("data")):
+                observations.append("缺分对象读数，本轮不做比较。")
+            if compare and filled(r.get("data")):
+                observations.append("汇总记录："+display_measurement(r))
+    parents = [case for case, rows_in_case in groups if "rounds" in case or
+               (len(rows_in_case)>1 and isinstance(case.get("object_data"), list))]
+    if "conditions" in item:
+        parents.insert(0, item)
+    for src in parents:
+        if filled(src.get("evidence")):
+            prefix = str(src["condition"]) + " " if src.get("condition") else ""
+            references.setdefault("",[]).append(prefix + str(src["evidence"]))
+        if result_observation(src.get("result")):
+            observations.append(result_observation(src["result"]))
+        if result_observation(src.get("comparison_note")):
+            notes.append(result_observation(src["comparison_note"]))
+    for image in item.get("figures", []):
+        image_path = (root / image["path"]).resolve()
+        if (not image_path.is_relative_to(root) or not image_path.is_file()
+                or image_path.suffix.lower() not in (".jpg",".png",".jpeg") or not known(image.get("caption"))):
+            raise ValueError(f"{name} 图片须在计划目录内且有对应工况说明")
+        figures.append((image_path, image["caption"]))
+
+    # Limit the width of a printed page. Further objects/rounds get another table.
+    if compare:
+        if len(objects)<2:
+            raise ValueError("多产品对比至少需要两个明确对象")
+        for start in range(0,len(columns),4):
+            batch = columns[start:start+4]
+            data = []
+            for r in rows:
+                title = detail_text(r.get("condition"))
+                if "round" in r:
+                    title += f" / 第{r['round']}轮"
+                rec = object_records(r)
+                data.append([title, *(measurement(rec.get(k,{})) for k in batch)])
+            tables.append((["工况",*batch],data))
+    else:
+        labels = list(dict.fromkeys(str(r.get("round",1)) for r in rows))
+        for start in range(0,len(labels),3):
+            batch = labels[start:start+3]
+            data = []
+            for case, rounds in groups:
+                by_id = {str(r.get("round",1)):measurement(r) for r in rounds}
+                if not set(batch).intersection(by_id):
+                    continue
+                title = detail_text(case.get("condition"))
+                if filled(case.get("duration")):
+                    title += " / "+str(case["duration"])
+                later = set(labels[start + 3:]).intersection(by_id)
+                stats = detail_text(case.get("statistic"),"—") if not later else "—"
+                data.append([title,*(by_id.get(k,"—") for k in batch),stats])
+            tables.append((["工况",*(f"第 {k} 轮" for k in batch),"统计值"],data))
+
+    separator = "\n" if any(references.values()) else "　"
+    evidence = separator.join((obj+"：" if obj else "")+("、".join(values) if values else "待补充")
+                         for obj,values in references.items())
+    if not compare and evidence == "待补充" and status == "已执行":
+        evidence = "见本项实测表，未提供其他记录索引"
+    if observations:
+        details.append("观察记录："+"\n".join(observations))
+    if notes:
+        details.append("对照说明："+"\n".join(notes))
+    details.append(f"执行状态：{status}。")
+    steps = item.get("steps") or ["待确认"]
+    if not isinstance(steps,list):
+        raise ValueError(f"{name} 操作步骤须为列表")
+    expected = detail_text(item.get("expected"))
+    if criteria:
+        expected += "\n" + "\n".join(criteria)
+    fields = dict(item_name=name, objective=item.get("purpose"), priority=priority,
+                  prerequisites=item.get("preconditions"), window=detail_text(item.get("window"))+"\n评定依据："+expected,
+                  metric=item.get("record") or item.get("metrics"),
+                  evidence=evidence, item_conclusion=verdict)
+    return dict(fields=fields, steps=steps, tables=tables, details=details,
+                summary=[str(index), name, priority, verdict], decision=(status, verdict),
+                figures=figures, multiple=len(rows)>len(groups))
+
+
+def check_results(record, location, confirmed=None):
+    """Check nested measurements without treating names or empty columns as observations."""
+    signed = record.get("results_confirmed", confirmed)
+    evidence = ("data", "result", "figures", "statistic", "event", "comparison_note")
+    if signed is not True and any(filled(record.get(k)) for k in evidence):
+        raise ValueError(f"{location}有实测资料，先在对话确认后设置 results_confirmed")
+    for key in ("conditions", "rounds", "object_data"):
+        children = record.get(key) or []
+        if key == "object_data" and isinstance(children, dict):
+            children = children.values()
+        for i, child in enumerate(children, 1):
+            entry = child if isinstance(child, dict) else {"data": child}
+            if entry.get("results_confirmed") is True and signed is not True:
+                raise ValueError(f"{location}请在计划或分项确认 results_confirmed")
+            check_results(entry, f"{location} {key} 第 {i} 条", signed)
+
+
+def describe(plan, root=Path.cwd()):
     items = scoped_items(plan)
-    comparison = is_comparison_report(plan)
-    objects = parse_objects(plan) if comparison else []
-    if comparison:
-        items = [dict(item, _objects=objects) for item in items]
-    decisions = [decision(item) for item in items]
-    summary, counts = resolved_overall_summary(plan, decisions)
-    registered_objects = plan.get("objects") or module
-    if isinstance(registered_objects, list):
-        registered_objects = "、".join(str(name) for name in registered_objects)
-    add_paragraph(
-        doc,
-        f"软件测试报告 — {module}{special}",
-        size=22,
-        bold=True,
-        space_before=0,
-        space_after=10,
-        color=NAVY,
-        center=True,
-    )
-    add_paragraph(
-        doc,
-        cover_note(items),
-        size=10.5,
-        space_before=0,
-        space_after=12,
-        center=True,
-    )
-
-    add_heading_styled(doc, "0. 报告登记", 1)
-    add_kv_table(
-        doc,
-        [
-            ("项目名称", plan.get("project_name") or "待确认"),
-            ("专项名称", special),
-            ("报告类型", plan.get("report_type") or "单对象专项"),
-            ("被测对象", registered_objects),
-            ("型号与版本", plan.get("versions") or "待确认"),
-            ("测试日期及场地", plan.get("date_place") or "待确认"),
-            ("测试负责人", plan.get("owner") or "待确认"),
-            ("预期依据", plan.get("expected_basis") or "待确认"),
-            ("取值方式", plan.get("value_method") or "待确认"),
-            ("编写日期", plan.get("write_date") or "待确认"),
-        ],
-    )
-
-    overview = plan.get("overview") or {}
-    env = overview.get("environment") or {}
-    add_heading_styled(doc, "1. 测试概述", 1)
-    add_heading_styled(doc, "1.1 测试目的", 2)
-    add_paragraph(doc, overview.get("purpose") or placeholder("测试目的待确认"))
-    add_heading_styled(doc, "1.2 测试环境", 2)
-    add_table(
-        doc,
-        ["项目", "说明"],
-        [
-            ["测试场景", env.get("测试场景") or "待确认"],
-            ["测试设备", env.get("测试设备") or "待确认"],
-            ["对比条件", comparison_condition(plan)],
-            ["型号与版本", env.get("型号与版本") or plan.get("versions") or "待确认"],
-            ["测试日期及房间", env.get("测试日期及房间") or plan.get("date_place") or "待确认"],
-        ],
-    )
-    add_heading_styled(doc, "1.3 测试范围与优先级", 2)
-    add_paragraph(doc, overview.get("scope") or placeholder("测试范围待确认"))
+    if not items:
+        raise ValueError("没有已确认测试项，请先确认范围或直接使用空模板")
+    compare = is_comparison_report(plan)
+    objects = parse_objects(plan)
     pending = plan.get("pending_items") or []
-    if pending:
-        add_paragraph(doc, "待确认测试项（未编写测试方法）：", bold=True)
-        add_table(
-            doc,
-            ["测试项", "测试目的", "关注指标", "状态"],
-            [
-                [
-                    item.get("name") or "",
-                    item.get("purpose") or "",
-                    item.get("metrics") or "",
-                    item.get("status") or "待确认",
-                ]
-                for item in pending
-            ],
-        )
-    add_heading_styled(doc, "1.4 测试准备：坐标、安装与读取链路", 2)
-    add_paragraph(doc, overview.get("preparation") or placeholder("测试准备待确认"))
-    if comparison:
-        preparation = overview.get("object_preparation") or {}
-        columns = objects or ["待确认对象"]
-        add_table(
-            doc,
-            ["准备记录项目", *columns],
-            [[field, *((preparation.get(name) or {}).get(field) or "待确认" for name in columns)]
-             for field in PREPARATION_FIELDS],
-        )
-    add_heading_styled(doc, "1.5 数据记录与评定原则", 2)
-    add_paragraph(doc, overview.get("principles") or placeholder("评定原则待确认"))
-
-    for index, item in enumerate(items, start=1):
-        chapter = index + 1
-        status, verdict = decisions[index - 1]
-        add_heading_styled(doc, f"{chapter}. 测试项{index}：{item.get('name') or '未命名测试项'}", 1)
-        add_heading_styled(doc, f"{chapter}.1 测试目的", 2)
-        add_paragraph(doc, item.get("purpose") or placeholder("测试目的待确认"))
-        add_heading_styled(doc, f"{chapter}.2 测试方法", 2)
-
-        def sentence(label, value):
-            text = str(value if filled(value) else "待确认").rstrip("。.")
-            add_paragraph(doc, f"{label}：{text}。")
-
-        sentence("优先级", item.get("priority"))
-        add_paragraph(doc, f"执行状态：{status}。")
-        sentence("前置条件", item.get("preconditions"))
-        sentence("采集窗口", item.get("window"))
-        sentence("预期结果 / 评定依据", item.get("expected"))
-        sentence("记录指标", item.get("record") or item.get("metrics"))
-        add_paragraph(doc, "测试步骤：")
-        steps = item.get("steps") or ["待确认"]
-        for step_no, step in enumerate(steps, start=1):
-            add_paragraph(doc, f"{step_no}. {step}")
-        add_heading_styled(doc, f"{chapter}.3 实测数据", 2)
-        records = object_records(item)
-        condition = item.get("condition") or "待确认"
-        if comparison:
-            columns = list(dict.fromkeys([*objects, *records])) or ["待确认对象"]
-            if filled(item.get("data")):
-                add_paragraph(doc, f"汇总记录：{display_measurement(item)}")
-            measurements = [display_measurement(records.get(name, {})) for name in columns]
-            add_table(
-                doc,
-                ["工况编号及条件", *(f"{name}实测" for name in columns)],
-                [[condition, *(value if filled(value) else "待确认" for value in measurements)]],
-            )
-        else:
-            add_table(
-                doc,
-                ["工况编号及条件", "次数/时长", "实测记录", "证据索引"],
-                [[condition, item.get("duration") or "待确认",
-                  format_object_section(item, "data", "待实测后填写。不以单点代替全程。"),
-                  item.get("evidence") or "待确认"]],
-            )
-        add_heading_styled(doc, f"{chapter}.4 实测截图日志", 2)
-        add_paragraph(doc, format_object_section(item, "evidence", "待实测后填写证据位置。"))
-        add_heading_styled(doc, f"{chapter}.5 测试结果", 2)
-        observation = result_observation(item.get("result"))
-        if not observation and not records and measured(item):
-            observation = display_measurement(item)
-        observations = [observation]
-        for name, record in records.items():
-            observation = result_observation(record.get("result"))
-            if not observation and filled(record.get("data")):
-                observation = display_measurement(record)
-            if observation:
-                observations.append(f"{name}：{observation}")
-        add_table(
-            doc,
-            ["验证项", "预期结果/评定依据", "实测结果", "对照说明"],
-            [[item.get("name") or "待确认", item["expected"] if filled(item.get("expected")) else "待确认",
-              "\n".join(filter(None, observations)) or "待确认", result_observation(item.get("comparison_note")) or "待确认"]],
-        )
-        add_heading_styled(doc, f"{chapter}.6 结论", 2)
-        add_paragraph(doc, verdict)
-        if verdict == "待确认" and filled(item.get("conclusion")):
-            if item.get("conclusion_confirmed") is False:
-                reason = "拟写结论尚未确认"
-            elif status != "已执行":
-                reason = "缺少本轮有效执行依据"
-            elif not known(item.get("expected")) or item.get("expected_confirmed") is False:
-                reason = "缺少已确认的判据"
-            else:
-                reason = "请核对对象覆盖、实测值、单位与判据，拟写结论未获验证"
-            add_paragraph(doc, f"复核原因：{reason}。")
-
-    conclusion_no = len(items) + 2
-    add_heading_styled(doc, f"{conclusion_no}. 总体结论与建议", 1)
-    add_heading_styled(doc, f"{conclusion_no}.1 测试结论汇总", 2)
+    overview = plan.get("overview") or {}
+    environment = overview.get("environment") or {}
     overall = plan.get("overall") or {}
-    add_paragraph(doc, summary)
-    details = [f"已确认范围 {len(items)} 项"]
-    details += [f"{name} {counts[name]} 项" for name in ("未执行", "阻塞", "部分完成", "待确认") if counts[name]]
+    n = len(items)
+    scope = str(overview.get("scope") or "")
+    for match in re.finditer(r"(?:共|合计|总计|已确认范围)\s*(\d+)\s*项", scope):
+        if int(match[1])!=n:
+            raise ValueError(f"概述 1.3 写 {match[1]} 项，确认清单为 {n} 项")
+    analyzed = []
+    for i, item in enumerate(items,1):
+        item["_objects"] = objects if compare else []
+        check_results(item, f"第 {i} 项")
+        analyzed.append(describe_item(item,i,objects,compare,root.resolve()))
+    summary, counts = resolved_overall_summary(plan,[it["decision"] for it in analyzed])
+    if not any(has_measured_data(r) for item in items for _,rs in grouped(item) for r in rs):
+        summary = "待确认"
+    parts = [f"{k} {counts[k]} 项" for k in ("未执行","阻塞","部分完成","待确认") if counts[k]]
     if pending:
-        details.append(f"范围外待确认 {len(pending)} 项")
-    if len(details) > 1:
-        add_paragraph(doc, "草稿 · " + "，".join(details) + "。")
+        parts.append(f"范围外待确认 {len(pending)} 项")
+    if parts:
+        summary += "\n"+"，".join(parts)+"。"
+    ranking = comparison_conclusion(plan) if compare else ""
+    if ranking:
+        summary += "\n对比结论："+ranking
+    advice = result_observation(overall.get("suggestions")) or "待确认"
+    if ranking == INCOMPARABLE_CONCLUSION:
+        advice += "\n下一轮统一采集入口、取值阶段、真值量取和统计口径后，再开展对比。"
+    group = plan.get("report_type") or ("多产品对比专项" if compare else "单对象专项")
+    if compare and group.startswith(("单产品","单对象")):
+        raise ValueError("登记了多个对象，请核对报告类型及对象清单")
+    if re.search(r"(?:共|合计|总计|已确认范围)\s*\d+\s*项", scope):
+        scope = f"{group}，" + scope
     else:
-        add_paragraph(doc, details[0] + "。")
-    unresolved = [item.get("name") or str(i) for i, (item, (_, v)) in enumerate(zip(items, decisions), 1)
-                  if v == "待确认"]
-    if unresolved:
-        add_paragraph(doc, "待复核项目（核对本轮实测、判据与拟写结论）：" + "、".join(unresolved))
-    add_table(
-        doc,
-        ["序号", "测试项", "优先级", "执行状态", "测试结论"],
-        [
-            [
-                str(i),
-                item.get("name") or "",
-                item.get("priority") or "待确认",
-                *decisions[i - 1],
-            ]
-            for i, item in enumerate(items, start=1)
-        ]
-        or [["-", "无已确认测试项", "-", "未执行", "未执行，不写结论"]],
-    )
-    comparison_text = comparison_conclusion(plan) if comparison else None
-    if comparison_text:
-        add_heading_styled(doc, f"{conclusion_no}.2 对比结论", 2)
-        add_paragraph(doc, comparison_text)
-    add_heading_styled(doc, f"{conclusion_no}.{3 if comparison else 2} 后续建议", 2)
-    if suggestions := result_observation(overall.get("suggestions")):
-        add_paragraph(doc, suggestions)
-    elif pending:
-        add_paragraph(doc, "先确认待确认测试项，再补充对应测试方法。实测完成前不写结论。")
-    else:
-        add_paragraph(doc, "按已确认测试方法执行专项测试，实测完成前不写结论。")
-    if comparison_text == INCOMPARABLE_CONCLUSION:
-        add_paragraph(doc, "下一轮统一采集入口、取值阶段、真值量取和统计口径后，再开展对比。")
-
-    appendix_no = conclusion_no + 1
-    add_heading_styled(doc, f"{appendix_no}. 附录", 1)
-    add_heading_styled(doc, f"{appendix_no}.1 测试资源与逐次记录", 2)
-    add_paragraph(doc, placeholder("待补充用例、日志、截图和统计表位置。"))
-    add_heading_styled(doc, f"{appendix_no}.2 测量方法与术语说明", 2)
-    add_paragraph(doc, placeholder("待补充本专项实际使用的误差、分位数、跳变和有效次数定义。"))
-    add_heading_styled(doc, f"{appendix_no}.3 执行流程及比较规则", 2)
-    add_paragraph(doc, placeholder("待补充采集顺序、复测轮次和取值方式。"))
-    return doc
+        scope = f"{group}，共 {n} 项。" + scope
+    if pending:
+        scope += "\n待确认（未编写方法）："+"、".join(str(i.get("name") or "待确认") for i in pending)
+    if stats := coverage(plan):
+        scope += "\n"+stats
+    prep = detail_text(overview.get("preparation"))
+    for obj, fields in (overview.get("object_preparation") or {}).items():
+        prep += "\n"+obj+"："+"，".join(f"{k} {v}" for k,v in fields.items())
+    def env(k, default=None):
+        return environment.get(k) if filled(environment.get(k)) else default
+    principles = detail_text(overview.get("principles"))
+    for key, label in (("expected_basis","判定依据"),("value_method","取值方式")):
+        if known(plan.get(key)):
+            principles += "\n"+label+"："+str(plan[key])
+    versions = detail_text(env("型号与版本",plan.get("versions")))
+    if objects:
+        versions = "、".join(objects)+"，"+versions
+    meta = [f"{label} {plan[k]}" for k,label in (("project_name","项目"),("owner","负责人"),("write_date","编写日期"))
+            if known(plan.get(k))]
+    appendix = plan.get("appendix") or {}
+    data = dict(report_title=(plan.get("module") or "模块")+(plan.get("special_name") or "专项测试"),
+                goal=overview.get("purpose"), scene=env("测试场景"),tools=env("测试设备"),
+                controls=comparison_condition(plan), versions=versions,
+                when_where=env("测试日期及房间",plan.get("date_place")), scope=scope,
+                setup=prep, criteria=principles, overall=summary, follow_up=advice,
+                resources="，".join([detail_text(appendix.get("resources")),*meta]),
+                records=appendix.get("records"), measurement=appendix.get("measurement"), terms=appendix.get("terms"))
+    return {"overview":data,"items":analyzed,"comparison":compare}
 
 
 def default_output(plan, project_dir):
     module = plan.get("module") or "模块"
     special = plan.get("special_name") or "专项测试"
-    return Path(project_dir) / f"软件测试报告 — {module}{special}.docx"
+    title = re.sub(r'[<>:"/\\|?*\x00-\x1f]', "_", f"{module}{special}")
+    return Path(project_dir) / f"软件测试报告 — {title}.docx"
 
 
 def candidate_outputs(path):
@@ -859,7 +838,7 @@ def candidate_outputs(path):
         index += 1
 
 
-def save_exclusive(doc, path):
+def save_exclusive(doc, path, renderer, report):
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
     for candidate in candidate_outputs(path):
@@ -870,12 +849,8 @@ def save_exclusive(doc, path):
         os.close(fd)
         try:
             doc.save(candidate)
-            saved = docx()["Document"](candidate)
-            def extracted(document):
-                return ([p.text for p in document.paragraphs],
-                        [[c.text for row in t.rows for c in row.cells] for t in document.tables])
-            if extracted(doc) != extracted(saved):
-                raise ValueError("报告回读不一致，停止交付，请复核输入与模板")
+            saved = renderer.Document(candidate)
+            renderer.verify(saved, report, doc)
         except Exception:
             candidate.unlink(missing_ok=True)
             raise
@@ -883,18 +858,53 @@ def save_exclusive(doc, path):
     raise RuntimeError("unable to allocate report output path")
 
 
+def load_renderer():
+    import importlib.util
+    path = Path(__file__).with_name("report_word.py")
+    spec = importlib.util.spec_from_file_location("report_word", path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def receipt(path, report):
+    stat = path.stat()
+    return dict(path=str(path.resolve()), modified_ns=stat.st_mtime_ns, template_version="2.0",
+                sha256=hashlib.sha256(path.read_bytes()).hexdigest(),
+                stage=[it["decision"] for it in report["items"]])
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--plan", required=True, type=Path)
     parser.add_argument("--project-dir", type=Path, default=Path.cwd())
     parser.add_argument("--output", type=Path)
+    actions = parser.add_mutually_exclusive_group()
+    actions.add_argument("--check", action="store_true", help="只读检查缺口与采集下限")
+    actions.add_argument("--verify", type=Path, help="核对现有报告与确认清单")
+    parser.add_argument("--sha256", help="与交接记录中的文件摘要比对")
+    parser.add_argument("--receipt", action="store_true", help="返回路径、摘要、保存时间与阶段")
     args = parser.parse_args()
-    plan = json.loads(args.plan.read_text(encoding="utf-8"))
-    output = save_exclusive(
-        build_document(plan),
-        args.output or default_output(plan, args.project_dir),
-    )
-    print(output)
+    plan = json.loads(args.plan.read_text(encoding="utf-8-sig"))
+    try:
+        if args.check:
+            print(json.dumps(preflight(plan),ensure_ascii=False))
+            return
+        if args.sha256 and not args.verify:
+            parser.error("--sha256 需配合 --verify")
+        report = describe(plan,args.plan.parent)
+        renderer = load_renderer()
+        if args.verify:
+            output = args.verify
+            renderer.verify(renderer.Document(output), report, renderer.render(report))
+            if args.sha256 and receipt(output,report)["sha256"]!=args.sha256.lower():
+                raise ValueError("文件摘要与交接记录不一致，请核对当前版本，不推断操作人")
+        else:
+            output = save_exclusive(renderer.render(report), args.output or default_output(plan, args.project_dir),
+                                    renderer, report)
+        print(json.dumps(receipt(output,report),ensure_ascii=False) if args.receipt else output)
+    except (ValueError, OSError, TypeError, KeyError) as error:
+        parser.error(str(error))
 
 
 if __name__ == "__main__":
